@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.bak
+*.log
+results_quick/
+results_v2_quick/
+figures_quick/
+figures_v2_quick/
+results/solutions/
+results_v2/solutions/

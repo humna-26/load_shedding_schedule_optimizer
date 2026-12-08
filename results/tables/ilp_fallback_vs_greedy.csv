@@ -1,0 +1,21 @@
+experiment,n,solver,runs,fallback,same_as_greedy,statuses
+E1,10,ilp_gini,10,2,2,"FEASIBLE:8, UNKNOWN:2"
+E1,10,ilp_range,10,1,1,"FEASIBLE:9, UNKNOWN:1"
+E1,20,ilp_gini,10,0,1,FEASIBLE:10
+E1,20,ilp_range,10,0,3,FEASIBLE:10
+E1,50,ilp_gini,10,0,7,FEASIBLE:10
+E1,50,ilp_range,10,0,7,FEASIBLE:10
+E1,100,ilp_gini,10,4,10,"FEASIBLE:6, UNKNOWN:4"
+E1,100,ilp_range,10,10,10,UNKNOWN:10
+E1,200,ilp_gini,10,9,10,"UNKNOWN:9, FEASIBLE:1"
+E1,200,ilp_range,10,10,10,UNKNOWN:10
+E1,500,ilp_range,5,5,5,UNKNOWN:5
+E1,1000,ilp_range,5,5,5,UNKNOWN:5
+E4,100,ilp_range,5,5,5,UNKNOWN:5
+E5,50,ilp_gini,5,0,5,FEASIBLE:5
+E5,50,ilp_range,5,0,2,FEASIBLE:5
+E5,200,ilp_range,5,5,5,UNKNOWN:5
+E6a,50,ilp_gini,25,0,25,FEASIBLE:25
+E6a,200,ilp_range,25,25,25,UNKNOWN:25
+E6d,50,ilp_range[num_workers=8],5,0,0,FEASIBLE:5
+E6d,200,ilp_range[num_workers=8],5,0,0,FEASIBLE:5

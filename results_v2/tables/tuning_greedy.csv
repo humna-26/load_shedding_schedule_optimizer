@@ -1,0 +1,5 @@
+config,runs,feasible_rate,"objective (mean ± std, 20 inst.)",mean_n50,mean_n200
+"greedy[continue_bonus=True,tiebreak=load_asc]",20,1.0,0.0451 ± 0.0363,0.07613449506414836,0.014145146245904456
+"greedy[continue_bonus=False,tiebreak=load_asc]",20,1.0,0.0603 ± 0.0377,0.09219212326268933,0.02848417073701536
+"greedy[continue_bonus=False,tiebreak=load_desc]",20,1.0,0.0622 ± 0.0261,0.07762615049650748,0.046798738733374576
+"greedy[continue_bonus=True,tiebreak=load_desc]",20,1.0,0.0656 ± 0.0367,0.09679945848181684,0.03439499398510736
