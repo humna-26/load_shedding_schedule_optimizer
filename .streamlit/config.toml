@@ -1,0 +1,24 @@
+[theme]
+base = "light"
+primaryColor = "#e8251a"
+backgroundColor = "#f3f5f7"
+secondaryBackgroundColor = "#ffffff"
+textColor = "#0c0d0e"
+font = "Inter, system-ui, sans-serif"
+headingFont = "'Inter Tight', Inter, system-ui, sans-serif"
+headingFontWeights = 600
+baseRadius = "0.6rem"
+buttonRadius = "0.6rem"
+borderColor = "#dbe1e6"
+showWidgetBorder = true
+chartCategoricalColors = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
+
+[theme.sidebar]
+backgroundColor = "#12161a"
+secondaryBackgroundColor = "#1e2429"
+textColor = "#e6eaee"
+borderColor = "#2c343b"
+primaryColor = "#ff4a3d"
+
+[server]
+runOnSave = false

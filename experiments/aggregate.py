@@ -26,8 +26,13 @@ def load(results_dir: str) -> pd.DataFrame:
     frames = []
     for fn in sorted(os.listdir(results_dir)):
         if fn.endswith(".csv") and not fn.startswith("tuning"):
-            frames.append(pd.read_csv(os.path.join(results_dir, fn), dtype={"options": str, "extra": str, "error": str, "status": str},
-                                      keep_default_na=False, na_values=[""]))
+            f = pd.read_csv(os.path.join(results_dir, fn), dtype={"options": str, "extra": str, "error": str, "status": str},
+                            keep_default_na=False, na_values=[""])
+            # Stringify per file: concatenating a bool column with an all-NaN one
+            # (e.g. E2b rows, which have no feasibility) turns True into 1.0 in
+            # pandas >= 2.1, and the "True" test below would then fail.
+            f["feasible"] = f["feasible"].astype(str)
+            frames.append(f)
     if not frames:
         raise FileNotFoundError(f"no CSV files in {results_dir}")
     df = pd.concat(frames, ignore_index=True)

@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Load-shedding control board</title>
+<meta name="claude:search" content="An interactive dashboard for a load-shedding schedule optimizer. A live outage board shows which feeders are switched off each hour, with sliders for feeders, days, shortfall and outage rules, and solvers that can be compared or annealed in place. Below it, benchmark charts compare greedy, simulated annealing, ILP and baseline schedulers on fairness, overshoot and runtime. It looks like a steel grey grid control room panel with a dark screen and red outage cells.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#d5dbe0,#16191c);--panel:light-dark(#fff,#1e2226);--ink:light-dark(#0c0d0e,#eef0f2);--mute:light-dark(#4b535a,#9ba4ac);
+--line:light-dark(#b7c0c7,#2e343a);--grid:light-dark(#e3e7ea,#2a2f34);--red:light-dark(#e8251a,#ff4a3d);--scr:#0f1215;
+--c1:light-dark(#257de0,#338ced);--c2:light-dark(#f47230,#e76624);--c3:light-dark(#00b894,#00a888);--c4:light-dark(#f2a600,#d28e05);
+--c5:light-dark(#ee7fac,#e24d8b);--c6:light-dark(#008a17,#0aac23);--c7:light-dark(#6a4ce2,#9887ef);--c8:light-dark(#ec4647,#eb6263)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,system-ui,sans-serif;font-weight:600;line-height:1.05;margin:0}
+h1{font-size:clamp(32px,4.2vw,50px);letter-spacing:-.01em}
+h2{font-size:clamp(26px,3vw,38px);max-width:24ch}
+h3{font-size:19px;line-height:1.2}
+p{margin:0}
+.band{padding-block:clamp(28px,4vw,60px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+.top{background:#0c0d0e;color:#eef0f2;padding-block:12px}
+.top .wrap{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center;justify-content:space-between}
+.brand{font-family:"Inter Tight",sans-serif;font-weight:700;font-size:17px;display:flex;gap:10px;align-items:center}
+.brand i{width:12px;height:12px;border-radius:2px;background:#ff4a3d;display:inline-block}
+nav.scroll{display:flex;gap:4px;overflow-x:auto}
+nav a{color:#c9d0d6;text-decoration:none;font-size:14px;padding:10px 10px;border-radius:6px;flex:none}
+nav a:hover,nav a:focus-visible{background:#22272c;color:#fff}
+.hero{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,6fr);gap:clamp(20px,3vw,40px);align-items:start}
+.lede{color:var(--mute);margin-top:14px;max-width:56ch}
+.strips{margin-top:22px;display:grid;gap:6px}
+.strip{display:grid;grid-template-columns:8.5em minmax(0,1fr) 4.6em;gap:10px;align-items:center;font-size:14px}
+.strip .b{height:14px;background:var(--grid);border-radius:2px;overflow:hidden}
+.strip .b i{display:block;height:100%;border-radius:0 4px 4px 0}
+.strip .v{text-align:right;font-variant-numeric:tabular-nums}
+.cap{font-size:13px;color:var(--mute);margin-top:10px}
+.big{display:flex;gap:28px;flex-wrap:wrap;margin-top:22px}
+.big div{border-top:2px solid var(--ink);padding-top:8px}
+.big b{display:block;font:600 clamp(28px,3.2vw,40px)/1 "Inter Tight",sans-serif;font-variant-numeric:tabular-nums}
+.big span{font-size:14px;color:var(--mute)}
+.screen{background:var(--scr);color:#e6eaee;border-radius:10px;padding:14px;box-shadow:0 1px 0 #0003}
+.screen .hd{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:baseline;margin-bottom:8px}
+.screen .hd h3{color:#fff}
+.screen .hd span{font-size:13px;color:#9aa4ad}
+canvas#board{width:100%;display:block;cursor:crosshair;touch-action:pan-y}
+.key{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:#9aa4ad;margin-top:8px}
+.key i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.reads{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:1px;background:#262c31;margin-top:12px;border-radius:6px;overflow:hidden}
+.reads div{background:#151a1e;padding:8px 10px}
+.reads b{display:block;font:600 22px/1.1 "Inter Tight",sans-serif;font-variant-numeric:tabular-nums;color:#fff}
+.reads span{font-size:13px;color:#9aa4ad}
+.reads .warn b{color:#ff6a5f}
+.ctl{background:var(--panel);border-radius:10px;padding:14px;margin-top:12px;display:grid;gap:14px}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+button{font:500 15px Inter,sans-serif;min-height:44px;padding:0 14px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--ink)}
+button[aria-pressed=true]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+button.go{background:var(--red);border-color:var(--red);color:#fff}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:2px solid var(--c1);outline-offset:2px}
+.sliders{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px 18px}
+.sliders label{display:grid;font-size:14px;color:var(--mute)}
+.sliders label span{display:flex;justify-content:space-between}
+.sliders output{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;height:32px;accent-color:var(--red)}
+input[type=number]{font:16px Inter,sans-serif;min-height:44px;width:100%;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink)}
+.seedrow{display:flex;gap:6px}
+.cmp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+.hist{display:flex;align-items:flex-end;gap:2px;height:70px;border-bottom:1px solid var(--line)}
+.hist i{flex:1;background:var(--mute);border-radius:3px 3px 0 0;min-height:1px}
+.histx{display:flex;justify-content:space-between;font-size:13px;color:var(--mute)}
+.alt{background:var(--panel)}
+.dark{background:#0c0d0e;color:#eef0f2}
+.sec-hd{display:flex;flex-wrap:wrap;justify-content:space-between;gap:16px;align-items:end;margin-bottom:20px}
+.sec-hd p{color:var(--mute);max-width:60ch}
+.two{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:clamp(20px,3vw,40px)}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(16px,2.5vw,32px)}
+.card{display:grid;gap:10px;align-content:start}
+.card p{color:var(--mute);font-size:15px}
+svg.ch{width:100%;display:block;overflow:visible}
+svg text{font:13px Inter,sans-serif;fill:var(--mute)}
+.legend{display:flex;flex-wrap:wrap;gap:6px}
+.legend button{min-height:36px;font-size:14px;padding:0 10px;display:inline-flex;gap:8px;align-items:center}
+.legend button i{width:12px;height:12px;border-radius:50%;display:inline-block}
+.legend button[aria-pressed=false]{opacity:.45}
+.legend button[aria-pressed=false] i{background:transparent!important;outline:2px solid var(--mute);outline-offset:-2px}
+.pair{display:grid;gap:8px}
+.prow{display:grid;grid-template-columns:3.6em minmax(0,1fr) 7.4em;gap:10px;align-items:center;font-size:14px;font-variant-numeric:tabular-nums}
+.prow .b{height:18px;background:var(--grid);border-radius:2px;position:relative}
+.prow .b i{position:absolute;inset:0 auto 0 0;background:var(--c2);border-radius:0 4px 4px 0}
+.prow .b u{position:absolute;left:50%;top:-3px;bottom:-3px;border-left:1px dashed var(--mute)}
+select{font:16px Inter,sans-serif;min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink)}
+.rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:20px}
+.rule{display:grid;gap:8px;align-content:start}
+.rule p{color:#aab3bb;font-size:15px}
+.cells{display:flex;gap:2px}
+.cells i{width:16px;height:16px;border-radius:2px;background:#2a3137}
+.cells i.s{background:#ff4a3d}.cells i.x{background:#ff4a3d;outline:2px solid #fff;outline-offset:-2px}
+.cells i.c{background:#e9eef2}
+.formula{font:500 17px/1.5 "Inter Tight",sans-serif;background:#16191c;border-radius:8px;padding:14px 16px;color:#fff}
+pre{overflow-x:auto;background:#16191c;color:#dfe5ea;border-radius:8px;padding:14px 16px;margin:0;font-size:14px}
+.copyrow{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.dark button{background:#16191c;color:#eef0f2;border-color:#3a4148}
+.foot{font-size:13px;color:var(--mute)}
+.foot p+p{margin-top:6px}
+#tip{position:fixed;z-index:9;pointer-events:none;background:#0c0d0e;color:#eef0f2;font-size:13px;line-height:1.45;padding:8px 10px;border-radius:6px;max-width:280px;box-shadow:0 4px 18px #0005}
+#tip b{font-weight:600}
+#tip .r{display:flex;gap:10px;justify-content:space-between}
+#tip .r i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
+@media(max-width:980px){.hero,.two{grid-template-columns:minmax(0,1fr)}.three{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:560px){.cmp{grid-template-columns:minmax(0,1fr)}.strip{grid-template-columns:7em minmax(0,1fr) 4.2em}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="band top"><div class="wrap">
+  <div class="brand"><i></i>Load-shedding schedule optimizer</div>
+  <nav class="scroll" aria-label="Sections">
+    <a href="#board-sec">Outage board</a><a href="#bench">Benchmarks</a><a href="#tradeoff">Trade-off</a><a href="#week">Over a week</a><a href="#exact">Exact solver limits</a><a href="#model">The model</a>
+  </nav>
+</div></header>
+
+<section class="band" id="board-sec"><div class="wrap hero">
+  <div>
+    <h1>A fairness-first schedule cuts outage inequality more than a hundredfold</h1>
+    <p class="lede">Gini of outage hours across 200 feeders, one day, mean of 10 test instances. A fixed priority list keeps cutting the same feeders; the greedy solver rotates outages to whoever has suffered least so far.</p>
+    <div class="big">
+      <div><b>0.633</b><span>fixed priority list</span></div>
+      <div><b>0.0054</b><span>greedy, in 41 ms</span></div>
+      <div><b>0.0035</b><span>annealing, 20 s</span></div>
+    </div>
+    <div class="strips" id="heroStrips"></div>
+    <p class="cap">Gini of shed hours, n = 200, test seeds 200 to 209 (results_v2). 0 means every feeder lost the same number of hours.</p>
+  </div>
+
+  <div>
+    <div class="screen">
+      <div class="hd"><h3>Outage board</h3><span id="boardSub"></span></div>
+      <canvas id="board" aria-label="Schedule grid: one row per feeder, one column per hour"></canvas>
+      <div class="key"><span><i style="background:#ff3b2f"></i>shed</span><span><i style="background:#5d6b76"></i>powered, brighter is higher load</span><span><i style="background:#e9eef2"></i>critical, never shed</span><span>top strip: shortfall line, shed MW bars</span><span>right: hours lost per feeder</span></div>
+      <div class="reads" id="reads"></div>
+    </div>
+    <div class="ctl">
+      <div class="seg" id="solverSeg" role="group" aria-label="Solver">
+        <button data-s="static">Static</button><button data-s="round_robin">Round robin</button><button data-s="random">Random</button><button data-s="greedy">Greedy</button>
+        <button class="go" id="anneal">Anneal from greedy</button>
+      </div>
+      <div class="sliders">
+        <label for="n"><span>Feeders <output id="n-o"></output></span><input type="range" id="n" min="10" max="300" step="5"></label>
+        <label for="D"><span>Days <output id="D-o"></output></span><input type="range" id="D" min="1" max="3" step="1"></label>
+        <label for="sf"><span>Shortfall, % of demand <output id="sf-o"></output></span><input type="range" id="sf" min="5" max="35" step="1"></label>
+        <label for="mc"><span>Max consecutive hours <output id="mc-o"></output></span><input type="range" id="mc" min="1" max="4" step="1"></label>
+        <label for="mg"><span>Min hours back on <output id="mg-o"></output></span><input type="range" id="mg" min="2" max="5" step="1"></label>
+        <label for="md"><span>Max hours per day <output id="md-o"></output></span><input type="range" id="md" min="2" max="12" step="1"></label>
+        <label for="seed"><span>Seed</span><span class="seedrow"><input type="number" id="seed" min="0" max="99999"><button id="reseed" type="button">New</button></span></label>
+      </div>
+      <div class="cmp">
+        <div><h3>All solvers on this instance</h3><div class="strips" id="cmp"></div><p class="cap">Objective = Gini + overshoot / total shortfall. Lower is better.</p></div>
+        <div><h3>Hours lost per feeder</h3><div class="hist" id="hist" style="margin-top:22px"></div><div class="histx" id="histx"></div><p class="cap" id="histCap"></p></div>
+      </div>
+      <p class="cap">The board runs a JavaScript port of the generator and constructive solvers. Instances follow the same recipe but are not bit-identical to the Python generator; greedy here skips the repair and swap steps, and annealing uses swap, drop and add moves within one hour.</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band alt" id="bench"><div class="wrap">
+  <div class="sec-hd">
+    <h2>Annealing has the lowest mean objective at every size tested</h2>
+    <p>One core each, same wall-clock budget: 10 s up to 100 feeders, 20 s at 200, 30 s from 500. From 50 feeders up the ILP rarely beats its own greedy warm start inside the budget.</p>
+  </div>
+  <div class="two">
+    <div class="card">
+      <div class="seg" id="metricSeg" role="group" aria-label="Metric">
+        <button data-m="1" aria-pressed="true">Objective</button><button data-m="3">Gini</button><button data-m="4">Overshoot, MWh</button><button data-m="5">Runtime, s</button>
+      </div>
+      <div class="legend" id="benchLegend"></div>
+      <svg class="ch" id="benchChart" role="img" aria-label="Metric against number of feeders, log scales"></svg>
+      <p class="cap">Mean over feasible runs, D = 1, 10 instances per size (5 at 500 and 1000; 9 at 10, one instance unsolved). Both axes logarithmic. ILP Gini was not run past 200 feeders.</p>
+    </div>
+    <div class="card">
+      <h3>Head to head, instance by instance</h3>
+      <select id="pairSel" aria-label="Pair"></select>
+      <div class="pair" id="pair"></div>
+      <p class="cap">Bar: share of instances where the first solver is strictly better. Dashed line at half. p: two-sided Wilcoxon signed-rank on the paired objectives. ILP best takes the better of the two ILP models per instance.</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band" id="tradeoff"><div class="wrap">
+  <div class="sec-hd">
+    <h2>Raising the overshoot weight trades fairness for less wasted load</h2>
+    <p>λ weights overshoot against Gini. Annealing moves along the front as λ grows; greedy builds the same schedule for every λ, since it only uses λ in a swap step that almost never fires.</p>
+  </div>
+  <div class="two">
+    <div class="card">
+      <div class="seg" id="parN" role="group" aria-label="Feeders"><button data-n="50" aria-pressed="true">50 feeders</button><button data-n="200">200 feeders</button></div>
+      <svg class="ch" id="parChart" role="img" aria-label="Gini against overshoot for each solver and lambda"></svg>
+      <p class="cap">Square-root scale on Gini. Lines join one solver's runs from λ = 0.1 to λ = 10. Hover a point for its numbers.</p>
+    </div>
+    <div class="card" id="parSide"></div>
+  </div>
+</div></section>
+
+<section class="band alt" id="week"><div class="wrap">
+  <div class="sec-hd">
+    <h2>Over a week, greedy is fair every day; annealing only catches up at the end</h2>
+    <p>Gini of cumulative outage hours after each day, 7-day instances. Annealing optimises the week's total, so early days can be lopsided. Greedy decides hour by hour from the running totals, so it is never far from even.</p>
+  </div>
+  <div class="two">
+    <div class="card"><div class="legend" id="weekLegend"></div><svg class="ch" id="weekChart" role="img" aria-label="Cumulative Gini by day"></svg><p class="cap">Log scale. Mean over test instances (results_v2, E4). ILP range used 8 workers.</p></div>
+    <div class="card" id="weekSide"></div>
+  </div>
+</div></section>
+
+<section class="band" id="exact"><div class="wrap">
+  <div class="sec-hd">
+    <h2>The exact model stops proving optimality past 10 feeders</h2>
+    <p>CP-SAT can certify the best schedule for tiny grids only. The Gini model needs a pair variable for every two feeders, so it grows quadratically; the range model stays linear.</p>
+  </div>
+  <div class="three">
+    <div class="card"><h3>Proved optimal within 60 s</h3><div class="strips" id="proof"></div><p class="cap">Gini model on 8-hour slices, 1 worker, 5 slices per size. At 4 feeders both misses were slices proved infeasible. Gap: median optimality gap of unproved runs, %.</p></div>
+    <div class="card"><h3>Model size, variables</h3><div class="legend" id="msLegend"></div><svg class="ch" id="msChart" role="img" aria-label="Model variables against feeders"></svg><p class="cap">At 1000 feeders: 445,740 variables for Gini, 23,002 for range.</p></div>
+    <div class="card"><h3>8 cores instead of 1</h3><div class="legend" id="mcLegend"></div><svg class="ch" id="mcChart" role="img" aria-label="Objective ratio 8 cores over 1 core"></svg><p class="cap">Objective with 8 cores divided by 1 core; below 1 is better. Parallel ILP gains most on small grids; annealing runs 8 independent chains and keeps the best.</p></div>
+  </div>
+  <div class="two" style="margin-top:32px">
+    <div class="card"><h3>Greedy runtime grows almost linearly</h3><svg class="ch" id="rtChart" role="img" aria-label="Greedy and static runtime against feeders"></svg><p class="cap">One day, median of 3 runs. 5000 feeders in 0.34 s; the static baseline is the floor.</p></div>
+    <div class="card"><h3>Burden by class, 200 feeders</h3><div id="burden"></div><p class="cap">Mean hours shed per feeder. Critical feeders are never shed by any solver. A fixed list leans on industrial feeders; the fair solvers bring both classes to about 4 hours.</p></div>
+  </div>
+</div></section>
+
+<section class="band dark" id="model"><div class="wrap">
+  <div class="sec-hd"><h2>Five rules every schedule must keep</h2><p style="color:#aab3bb">n feeders, D days of 24 hourly slots. Decide which feeders to switch off in each hour so the shortfall is covered, then make outage hours as even as possible.</p></div>
+  <div class="rules" id="rules"></div>
+  <div class="two" style="margin-top:32px">
+    <div class="card"><h3>Objective</h3><div class="formula">Gini(hours lost per non-critical feeder) + λ · overshoot / total shortfall</div><p style="color:#aab3bb">Both terms are dimensionless. With λ = 1, shedding 1% more energy than needed costs the same as 0.01 of Gini.</p></div>
+    <div class="card"><div class="copyrow"><h3>Run it</h3><button id="copy" type="button">Copy</button></div>
+<pre id="code">pip install -r requirements.txt
+python -m pytest
+python -m loadshed.run --n 50 --D 1 --seed 0 --solvers all
+python -m experiments.run_v2</pre></div>
+  </div>
+</div></section>
+
+<footer class="band"><div class="wrap foot">
+  <p>Benchmark figures come from results_v2 (session 6, test seeds 200 to 209, defaults frozen on tuning seeds 0 to 9). ILP proof time, model size and greedy runtime come from results (session 5).</p>
+  <p>The outage board is computed live in this page.</p>
+</div></footer>
+
+<div id="tip" hidden></div>
+
+<script>
+const DATA={"e1":{"static":[[10,0.654,0.1552,0.23871,54.59,0.0065,1.0],[20,0.6832,0.1265,0.4245,72.17,0.0069,1.0],[50,0.6993,0.0454,0.59496,68.64,0.0046,1.0],[100,0.6628,0.0557,0.61015,67.03,0.0044,1.0],[200,0.6621,0.0192,0.63318,71.1,0.005,1.0],[500,0.6597,0.0201,0.64767,74.84,0.0065,1.0],[1000,0.6518,0.0127,0.64643,65.72,0.0078,1.0]],"round_robin":[[10,0.5241,0.122,0.00802,68.56,0.0107,1.0],[20,0.3479,0.0645,0.02749,88.8,0.0087,1.0],[50,0.1751,0.0395,0.04429,84.92,0.0074,1.0],[100,0.093,0.0194,0.0311,78.07,0.0069,1.0],[200,0.0442,0.0076,0.0149,71.91,0.0068,1.0],[500,0.029,0.0096,0.01634,78.42,0.0076,1.0],[1000,0.0168,0.0072,0.01119,68.25,0.0143,1.0]],"random":[[10,0.5593,0.0946,0.02675,69.1,0.0395,0.89],[20,0.4098,0.0454,0.1045,84.04,0.0074,1.0],[50,0.2732,0.0432,0.15771,75.63,0.0063,1.0],[100,0.2416,0.0246,0.18037,78.17,0.0068,1.0],[200,0.2137,0.0152,0.18433,73.03,0.0053,1.0],[500,0.2004,0.0061,0.1877,78.63,0.0078,1.0],[1000,0.2005,0.0087,0.1945,73.61,0.0098,1.0]],"greedy":[[10,0.3629,0.1035,0.03328,44.2,0.0165,1.0],[20,0.1689,0.0373,0.03139,36.99,0.0238,1.0],[50,0.0629,0.0231,0.02264,26.09,0.0252,1.0],[100,0.0396,0.0182,0.01837,27.05,0.027,1.0],[200,0.0151,0.0038,0.00539,24.16,0.0407,1.0],[500,0.0082,0.0048,0.0056,16.11,0.0772,1.0],[1000,0.0057,0.0043,0.00406,19.99,0.1682,1.0]],"ls_hill":[[10,0.3133,0.0995,0.02932,37.67,10.0245,1.0],[20,0.1378,0.0412,0.03332,28.39,10.0283,1.0],[50,0.0503,0.0235,0.02266,17.8,10.0482,1.0],[100,0.0302,0.0149,0.0183,15.44,10.0729,1.0],[200,0.0109,0.0021,0.00553,13.04,20.1258,1.0],[500,0.007,0.0043,0.0056,8.48,30.2851,1.0],[1000,0.0051,0.0038,0.00406,12.74,30.6105,1.0]],"ls_sa":[[10,0.2399,0.0647,0.02014,28.87,10.0352,1.0],[20,0.0793,0.0345,0.01943,16.44,10.0396,1.0],[50,0.0267,0.0135,0.00629,13.46,10.0549,1.0],[100,0.0142,0.0098,0.00627,10.35,10.0823,1.0],[200,0.0058,0.0041,0.00347,5.76,20.126,1.0],[500,0.0037,0.0035,0.00268,6.11,30.2731,1.0],[1000,0.0026,0.0006,0.00237,2.72,30.5775,1.0]],"ilp_gini":[[10,0.2581,0.0601,0.05052,27.55,10.0122,1.0],[20,0.1406,0.0192,0.05019,25.27,10.0227,1.0],[50,0.0629,0.0231,0.02264,26.09,10.0702,1.0],[100,0.0396,0.0182,0.01837,27.05,9.6983,1.0],[200,0.0151,0.0038,0.00539,24.16,20.4028,1.0]],"ilp_range":[[10,0.2919,0.0954,0.0297,34.19,10.0143,1.0],[20,0.1527,0.0272,0.05176,27.74,10.0248,1.0],[50,0.0574,0.0238,0.01886,24.95,10.0485,1.0],[100,0.034,0.0159,0.01168,28.11,10.0665,1.0],[200,0.0151,0.0038,0.00539,24.16,20.1352,1.0],[500,0.0082,0.0048,0.0056,16.11,20.8947,1.0],[1000,0.0057,0.0043,0.00406,19.99,30.6194,1.0]]},"par":[[50,"static",1.0,0.59064,75.75,0.70059],[50,"round_robin",1.0,0.04785,89.01,0.17835],[50,"random",1.0,0.15398,73.66,0.2602],[50,"greedy",0.1,0.0284,27.85,0.03249],[50,"greedy",0.3,0.0284,27.85,0.04067],[50,"greedy",1.0,0.0284,27.85,0.06931],[50,"greedy",3.0,0.0284,27.85,0.15113],[50,"greedy",10.0,0.0284,27.85,0.43751],[50,"ls_sa",0.1,0.00723,14.31,0.00935],[50,"ls_sa",0.3,0.00633,14.04,0.01256],[50,"ls_sa",1.0,0.00417,11.01,0.02037],[50,"ls_sa",3.0,0.01438,5.38,0.03783],[50,"ls_sa",10.0,0.03053,3.62,0.08297],[50,"ilp_range_8w",0.1,0.0,58.37,0.00867],[50,"ilp_range_8w",0.3,0.0,32.53,0.01376],[50,"ilp_range_8w",1.0,0.01755,6.81,0.0276],[50,"ilp_range_8w",3.0,0.00947,7.04,0.04206],[50,"ilp_range_8w",10.0,0.0282,9.12,0.16324],[200,"static",1.0,0.63616,71.25,0.66433],[200,"round_robin",1.0,0.01611,71.19,0.04425],[200,"random",1.0,0.18557,79.91,0.21704],[200,"greedy",0.1,0.00476,25.56,0.00576],[200,"greedy",0.3,0.00476,25.56,0.00776],[200,"greedy",1.0,0.00476,25.56,0.01476],[200,"greedy",3.0,0.00476,25.56,0.03475],[200,"greedy",10.0,0.00476,25.56,0.10475],[200,"ls_sa",0.1,0.00188,17.24,0.00256],[200,"ls_sa",0.3,0.00161,14.6,0.00329],[200,"ls_sa",1.0,0.00429,8.22,0.00753],[200,"ls_sa",3.0,0.01043,1.01,0.01163],[200,"ls_sa",10.0,0.01231,0.85,0.01576],[200,"ilp_range_8w",0.1,0.00181,22.27,0.00268],[200,"ilp_range_8w",0.3,0.00295,22.83,0.00562],[200,"ilp_range_8w",1.0,0.00476,25.56,0.01476],[200,"ilp_range_8w",3.0,0.00724,23.41,0.03452],[200,"ilp_range_8w",10.0,0.02608,12.43,0.07628]],"e4":[{"day":"1","static":0.62804,"round_robin":0.02808,"greedy":0.01403,"ls_sa":0.14267,"ilp_range_8w":0.04023},{"day":"2","static":0.62465,"round_robin":0.02342,"greedy":0.00332,"ls_sa":0.0919,"ilp_range_8w":0.01919},{"day":"3","static":0.62342,"round_robin":0.01445,"greedy":0.0088,"ls_sa":0.06842,"ilp_range_8w":0.02151},{"day":"4","static":0.62204,"round_robin":0.00964,"greedy":0.00711,"ls_sa":0.05153,"ilp_range_8w":0.01398},{"day":"5","static":0.62213,"round_robin":0.00927,"greedy":0.00809,"ls_sa":0.03847,"ilp_range_8w":0.01257},{"day":"6","static":0.62149,"round_robin":0.00825,"greedy":0.00461,"ls_sa":0.02465,"ilp_range_8w":0.00791},{"day":"7","static":0.62119,"round_robin":0.00593,"greedy":0.00591,"ls_sa":0.00243,"ilp_range_8w":0.00589},{"day":"interim max (per-day Gini)","static":0.63256,"round_robin":0.04833,"greedy":0.0431,"ls_sa":0.1586,"ilp_range_8w":0.06673},{"day":"interim mean (per-day Gini)","static":0.62136,"round_robin":0.03187,"greedy":0.02572,"ls_sa":0.14186,"ilp_range_8w":0.05037}],"mc":[[20,"ls_sa",0.07533,0.05957,0.791],[20,"ls_hill",0.13721,0.11984,0.873],[20,"ilp_range",0.1471,0.05596,0.38],[20,"ilp_gini",0.1418,0.06538,0.461],[50,"ls_sa",0.02314,0.01491,0.644],[50,"ls_hill",0.05095,0.04799,0.942],[50,"ilp_range",0.06289,0.02137,0.34],[50,"ilp_gini",0.06931,0.03166,0.457],[100,"ls_sa",0.01688,0.01189,0.705],[100,"ls_hill",0.0286,0.0268,0.937],[100,"ilp_range",0.02814,0.02615,0.929],[100,"ilp_gini",0.03511,0.01874,0.534],[200,"ls_sa",0.00522,0.00398,0.762],[200,"ls_hill",0.00993,0.00938,0.945],[200,"ilp_range",0.01476,0.0102,0.691],[200,"ilp_gini",0.01476,0.01282,0.869],[500,"ls_sa",0.00367,0.00431,1.174],[500,"ls_hill",0.00696,0.0068,0.976],[500,"ilp_range",0.00821,0.00821,1.0]],"pt":[[4,0.6,0.053,2,null],[6,1.0,0.657,0,null],[8,0.6,20.018,2,3.59],[10,0.4,42.122,3,3.72],[12,0.0,null,5,6.95],[14,0.0,null,5,6.83],[16,0.0,null,5,5.03],[20,0.0,null,5,6.1]],"ms":[[10,"ilp_gini",261,510],[10,"ilp_range",227,456],[20,"ilp_gini",603,1158],[20,"ilp_range",452,888],[50,"ilp_gini",2185,4210],[50,"ilp_range",1152,2232],[100,"ilp_gini",6486,12628],[100,"ilp_range",2302,4440],[200,"ilp_gini",21436,42160],[200,"ilp_range",4602,8856],[400,"ilp_gini",76728,152008],[400,"ilp_range",9202,17688],[1000,"ilp_gini",445740,887824],[1000,"ilp_range",23002,44184]],"rt":[[100,0.007,0.0011],[200,0.0102,0.0013],[500,0.0202,0.0016],[1000,0.0452,0.0021],[2000,0.0962,0.0029],[5000,0.3368,0.0053]],"pr":[[10,"ls_sa vs greedy",1.0,-0.123,"0.00391",9],[10,"ls_hill vs greedy",1.0,-0.0496,"0.00391",9],[10,"ilp_best vs greedy",0.89,-0.1114,"0.00781",9],[10,"ls_sa vs ilp_best",0.56,-0.0117,"0.57",9],[10,"ls_hill vs ilp_best",0.11,0.0618,"0.0117",9],[10,"ls_hill vs ls_sa",0.0,0.0734,"0.00391",9],[20,"ls_sa vs greedy",1.0,-0.0896,"0.00195",10],[20,"ls_hill vs greedy",0.9,-0.0311,"0.00391",10],[20,"ilp_best vs greedy",0.6,-0.0289,"0.0312",10],[20,"ls_sa vs ilp_best",1.0,-0.0607,"0.00195",10],[20,"ls_hill vs ilp_best",0.5,-0.0022,"0.846",10],[20,"ls_hill vs ls_sa",0.0,0.0585,"0.00195",10],[50,"ls_sa vs greedy",0.7,-0.0362,"0.0156",10],[50,"ls_hill vs greedy",0.8,-0.0125,"0.00781",10],[50,"ilp_best vs greedy",0.2,-0.0054,"0.5",10],[50,"ls_sa vs ilp_best",0.7,-0.0307,"0.0156",10],[50,"ls_hill vs ilp_best",0.6,-0.0071,"0.25",10],[50,"ls_hill vs ls_sa",0.1,0.0236,"0.0156",10],[100,"ls_sa vs greedy",0.8,-0.0254,"0.00781",10],[100,"ls_hill vs greedy",0.9,-0.0094,"0.00391",10],[100,"ilp_best vs greedy",0.5,-0.0056,"0.0625",10],[100,"ls_sa vs ilp_best",0.8,-0.0198,"0.0273",10],[100,"ls_hill vs ilp_best",0.7,-0.0038,"0.301",10],[100,"ls_hill vs ls_sa",0.1,0.0159,"0.00781",10],[200,"ls_sa vs greedy",0.9,-0.0094,"0.00391",10],[200,"ls_hill vs greedy",0.9,-0.0043,"0.00391",10],[200,"ilp_best vs greedy",0.0,0.0,"1 (all ties)",10],[200,"ls_sa vs ilp_best",0.9,-0.0094,"0.00391",10],[200,"ls_hill vs ilp_best",0.9,-0.0043,"0.00391",10],[200,"ls_hill vs ls_sa",0.1,0.0051,"0.0273",10],[500,"ls_sa vs greedy",0.8,-0.0045,"0.125",5],[500,"ls_hill vs greedy",1.0,-0.0013,"0.0625",5],[500,"ilp_best vs greedy",0.0,0.0,"1 (all ties)",5],[500,"ls_sa vs ilp_best",0.8,-0.0045,"0.125",5],[500,"ls_hill vs ilp_best",1.0,-0.0013,"0.0625",5],[500,"ls_hill vs ls_sa",0.2,0.0033,"0.125",5],[1000,"ls_sa vs greedy",1.0,-0.0031,"0.0625",5],[1000,"ls_hill vs greedy",1.0,-0.0006,"0.0625",5],[1000,"ilp_best vs greedy",0.0,0.0,"1 (all ties)",5],[1000,"ls_sa vs ilp_best",1.0,-0.0031,"0.0625",5],[1000,"ls_hill vs ilp_best",1.0,-0.0006,"0.0625",5],[1000,"ls_hill vs ls_sa",0.2,0.0025,"0.188",5]],"cb":[[50,"static","critical",0.0,0.0],[50,"static","industrial",3.16,5.796],[50,"static","residential",2.25,5.186],[50,"round_robin","critical",0.0,0.0],[50,"round_robin","industrial",4.44,5.358],[50,"round_robin","residential",4.494,5.498],[50,"random","critical",0.0,0.0],[50,"random","industrial",4.76,5.441],[50,"random","residential",4.456,5.342],[50,"greedy","critical",0.0,0.0],[50,"greedy","industrial",4.1,4.868],[50,"greedy","residential",4.194,5.076],[50,"ls_hill","critical",0.0,0.0],[50,"ls_hill","industrial",4.18,4.919],[50,"ls_hill","residential",4.172,4.953],[50,"ls_sa","critical",0.0,0.0],[50,"ls_sa","industrial",4.02,4.923],[50,"ls_sa","residential",4.022,4.918],[50,"ilp_gini_8w","critical",0.0,0.0],[50,"ilp_gini_8w","industrial",4.1,4.826],[50,"ilp_gini_8w","residential",4.189,4.94],[50,"ilp_range_8w","critical",0.0,0.0],[50,"ilp_range_8w","industrial",4.12,4.898],[50,"ilp_range_8w","residential",4.122,4.908],[200,"static","critical",0.0,0.0],[200,"static","industrial",2.53,5.196],[200,"static","residential",2.074,4.939],[200,"round_robin","critical",0.0,0.0],[200,"round_robin","industrial",4.03,4.964],[200,"round_robin","residential",4.032,5.001],[200,"random","critical",0.0,0.0],[200,"random","industrial",4.24,5.226],[200,"random","residential",4.076,4.963],[200,"greedy","critical",0.0,0.0],[200,"greedy","industrial",4.0,4.993],[200,"greedy","residential",4.006,4.884],[200,"ls_hill","critical",0.0,0.0],[200,"ls_hill","industrial",4.02,5.015],[200,"ls_hill","residential",3.999,4.848],[200,"ls_sa","critical",0.0,0.0],[200,"ls_sa","industrial",3.99,4.917],[200,"ls_sa","residential",3.99,4.85],[200,"ilp_gini_8w","critical",0.0,0.0],[200,"ilp_gini_8w","industrial",4.0,4.984],[200,"ilp_gini_8w","residential",4.004,4.88],[200,"ilp_range_8w","critical",0.0,0.0],[200,"ilp_range_8w","industrial",4.0,4.993],[200,"ilp_range_8w","residential",4.006,4.884]]};
+</script>
+<script>
+{
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const SOL={static:['Static','--c8'],round_robin:['Round robin','--c6'],random:['Random','--c7'],greedy:['Greedy','--c1'],ls_hill:['Hill climbing','--c5'],ls_sa:['Annealing','--c2'],ilp_gini:['ILP, Gini','--c4'],ilp_range:['ILP, range','--c3'],ilp_gini_8w:['ILP Gini, 8 workers','--c4'],ilp_range_8w:['ILP range, 8 workers','--c3'],annealed:['Annealed','--c2'],ilp_best:['ILP best','--c3']};
+const nm=k=>SOL[k]?SOL[k][0]:k, col=k=>SOL[k]?`var(${SOL[k][1]})`:'var(--mute)';
+const fmt=v=>v==null||!isFinite(v)?'n/a':v===0?'0':Math.abs(v)<0.01?v.toFixed(4):Math.abs(v)<1?v.toFixed(3):Math.abs(v)<100?v.toFixed(1):Math.round(v).toLocaleString('en');
+const tip=$('#tip');
+function showTip(e,html){tip.innerHTML=html;tip.hidden=false;const r=tip.getBoundingClientRect();let x=e.clientX+14,y=e.clientY+14;if(x+r.width>innerWidth-8)x=e.clientX-r.width-14;if(y+r.height>innerHeight-8)y=e.clientY-r.height-14;tip.style.left=Math.max(4,x)+'px';tip.style.top=Math.max(4,y)+'px'}
+const hideTip=()=>{tip.hidden=true};
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const store={get(){try{return JSON.parse(localStorage.getItem('lso-board')||'{}')}catch(e){return{}}},set(v){try{localStorage.setItem('lso-board',JSON.stringify(v))}catch(e){}}};
+
+/* ---------- hero strips ---------- */
+const at200=Object.entries(DATA.e1).map(([k,a])=>[k,(a.find(r=>r[0]===200)||[])[3]]).filter(r=>r[1]!=null).sort((a,b)=>b[1]-a[1]);
+const gmax=at200[0][1];
+$('#heroStrips').innerHTML=at200.map(([k,v])=>`<div class="strip"><span>${nm(k)}</span><span class="b"><i style="width:${Math.max(.6,v/gmax*100)}%;background:${col(k)}"></i></span><span class="v">${fmt(v)}</span></div>`).join('');
+
+/* ---------- generic line chart ---------- */
+function nice(x){const e=10**Math.floor(Math.log10(x)),f=x/e;return (f<1.5?1:f<3?2:f<7?5:10)*e}
+function lineChart(svg,o){
+  const st={series:o.series};
+  const draw=()=>{
+    const W=svg.clientWidth||600,H=o.h||300,m={l:58,r:14,t:12,b:38};
+    svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.setAttribute('height',H);
+    const vis=st.series.filter(s=>!s.off);
+    const xs=[...new Set(st.series.flatMap(s=>s.pts.map(p=>p[0])))].sort((a,b)=>a-b);
+    let ys=vis.flatMap(s=>s.pts.map(p=>p[1])).filter(v=>v!=null&&(!o.yLog||v>0));
+    if(o.ref!=null)ys.push(o.ref);
+    if(!ys.length)ys=[1];
+    let y0=Math.min(...ys),y1=Math.max(...ys);
+    const tx=v=>o.xLog?Math.log10(v):v,ty=v=>o.yLog?Math.log10(v):v;
+    let yt=[];
+    if(o.yLog){y0=10**Math.floor(Math.log10(y0));y1=10**Math.ceil(Math.log10(y1)-1e-9);if(y1<=y0)y1=y0*10;
+      const dec=Math.log10(y1/y0);for(let e=Math.log10(y0);e<=Math.log10(y1)+1e-9;e++){yt.push(10**e);if(dec<=2&&e<Math.log10(y1)-1e-9)yt.push(2*10**e,5*10**e)}}
+    else{y0=o.y0!=null?o.y0:Math.min(0,y0);const s=nice((y1-y0)/4||1);y0=Math.floor(y0/s)*s;y1=Math.ceil(y1*1.02/s)*s;for(let v=y0;v<=y1+1e-9;v+=s)yt.push(+v.toFixed(10))}
+    const X=v=>m.l+(tx(v)-tx(xs[0]))/((tx(xs.at(-1))-tx(xs[0]))||1)*(W-m.l-m.r);
+    const Y=v=>H-m.b-(ty(v)-ty(y0))/((ty(y1)-ty(y0))||1)*(H-m.t-m.b);
+    const yf=o.yfmt||fmt;
+    let g=yt.map(v=>`<line x1="${m.l}" x2="${W-m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grid)"/><text x="${m.l-8}" y="${Y(v)+4}" text-anchor="end">${yf(v)}</text>`).join('');
+    const step=Math.ceil(xs.length*48/(W-m.l-m.r));
+    g+=xs.map((v,i)=>i%step&&i!==xs.length-1?'':`<text x="${X(v)}" y="${H-m.b+20}" text-anchor="middle">${(o.xfmt||(v=>v.toLocaleString('en')))(v)}</text>`).join('');
+    g+=`<line x1="${m.l}" x2="${W-m.r}" y1="${H-m.b}" y2="${H-m.b}" stroke="var(--line)"/>`;
+    if(o.xlab)g+=`<text x="${W-m.r}" y="${H-4}" text-anchor="end">${o.xlab}</text>`;
+    if(o.ref!=null)g+=`<line x1="${m.l}" x2="${W-m.r}" y1="${Y(o.ref)}" y2="${Y(o.ref)}" stroke="var(--ink)" stroke-dasharray="4 4"/>`;
+    for(const s of vis){
+      const p=s.pts.filter(q=>q[1]!=null&&(!o.yLog||q[1]>0));
+      g+=`<path d="${p.map((q,i)=>(i?'L':'M')+X(q[0]).toFixed(1)+' '+Y(q[1]).toFixed(1)).join('')}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" ${s.dash?'stroke-dasharray="5 4"':''}/>`;
+      g+=p.map(q=>`<circle cx="${X(q[0])}" cy="${Y(q[1])}" r="4" fill="${s.color}" stroke="var(--bg)" stroke-width="2"/>`).join('');
+    }
+    g+=`<line class="xh" y1="${m.t}" y2="${H-m.b}" stroke="var(--ink)" stroke-width="1" visibility="hidden"/><rect class="hit" x="${m.l-10}" y="0" width="${W-m.l-m.r+20}" height="${H}" fill="transparent"/>`;
+    svg.innerHTML=g;
+    const xh=svg.querySelector('.xh'),hit=svg.querySelector('.hit');
+    const mv=e=>{
+      const r=svg.getBoundingClientRect(),px=(e.clientX-r.left)*W/r.width;
+      let best=xs[0];for(const v of xs)if(Math.abs(X(v)-px)<Math.abs(X(best)-px))best=v;
+      xh.setAttribute('x1',X(best));xh.setAttribute('x2',X(best));xh.setAttribute('visibility','visible');
+      const rows=vis.map(s=>[s,(s.pts.find(q=>q[0]===best)||[])[1]]).filter(r=>r[1]!=null).sort((a,b)=>a[1]-b[1]);
+      showTip(e,`<b>${o.tipx?o.tipx(best):best}</b>`+rows.map(([s,v])=>`<div class="r"><span><i style="background:${s.color}"></i>${s.name}</span><span>${yf(v)}</span></div>`).join(''));
+    };
+    hit.addEventListener('pointermove',mv);hit.addEventListener('pointerdown',mv);
+    hit.addEventListener('pointerleave',()=>{xh.setAttribute('visibility','hidden');hideTip()});
+  };
+  st.draw=draw;const ro=new ResizeObserver(draw);ro.observe(svg);
+  if(o.legend){
+    const lg=o.legend;
+    const paint=()=>{lg.innerHTML=st.series.map((s,i)=>`<button type="button" data-i="${i}" aria-pressed="${!s.off}"><i style="background:${s.color}"></i>${s.name}</button>`).join('')};
+    paint();lg.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const s=st.series[+b.dataset.i];s.off=!s.off;b.setAttribute('aria-pressed',!s.off);draw()});
+  }
+  return st;
+}
+
+/* ---------- benchmarks ---------- */
+const order=['static','random','round_robin','greedy','ls_hill','ls_sa','ilp_gini','ilp_range'];
+let metric=1;
+const benchSeries=()=>order.map(k=>({key:k,name:nm(k),color:col(k),pts:DATA.e1[k].map(r=>[r[0],r[metric]])}));
+const bench=lineChart($('#benchChart'),{series:benchSeries(),xLog:true,yLog:true,xlab:'feeders',h:330,legend:$('#benchLegend'),tipx:v=>v+' feeders'});
+$('#metricSeg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;metric=+b.dataset.m;
+  $$('#metricSeg button').forEach(x=>x.setAttribute('aria-pressed',x===b));
+  const off=new Set(bench.series.filter(s=>s.off).map(s=>s.key));bench.series=benchSeries();bench.series.forEach(s=>s.off=off.has(s.key));bench.draw()});
+
+const pairs=[...new Set(DATA.pr.map(r=>r[1]))];
+const pairLabel=p=>p.split(' vs ').map(nm).join(' vs ');
+$('#pairSel').innerHTML=pairs.map(p=>`<option value="${p}">${pairLabel(p)}</option>`).join('');
+const drawPair=()=>{const p=$('#pairSel').value;
+  $('#pair').innerHTML=DATA.pr.filter(r=>r[1]===p).map(r=>{const w=Math.round(r[2]*r[5]);const pv=r[4].startsWith('1 (')?'all ties':'p = '+(+r[4]).toPrecision(2);
+    return `<div class="prow"><span>n ${r[0]}</span><span class="b"><i style="width:${r[2]*100}%"></i><u></u></span><span>${w} of ${r[5]}, ${pv}</span></div>`}).join('')};
+$('#pairSel').addEventListener('change',drawPair);drawPair();
+
+/* ---------- pareto ---------- */
+let parN=50;
+function drawPar(){
+  const svg=$('#parChart'),W=svg.clientWidth||600,H=340,m={l:58,r:16,t:14,b:40};
+  svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.setAttribute('height',H);
+  const pts=DATA.par.filter(r=>r[0]===parN);
+  const gx=Math.max(...pts.map(r=>r[3])),oy=Math.max(...pts.map(r=>r[4]));
+  const xmax=gx<=.2?.2:.7,ymax=Math.ceil(oy/20)*20;
+  const X=v=>m.l+Math.sqrt(v/xmax)*(W-m.l-m.r),Y=v=>H-m.b-v/ymax*(H-m.t-m.b);
+  const xt=[0,.005,.02,.05,.1,.2,.4,.6].filter(v=>v<=xmax);
+  let g=xt.map(v=>`<line x1="${X(v)}" x2="${X(v)}" y1="${m.t}" y2="${H-m.b}" stroke="var(--grid)"/><text x="${X(v)}" y="${H-m.b+18}" text-anchor="middle">${v}</text>`).join('');
+  for(let v=0;v<=ymax;v+=20)g+=`<line x1="${m.l}" x2="${W-m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grid)"/><text x="${m.l-8}" y="${Y(v)+4}" text-anchor="end">${v}</text>`;
+  g+=`<text x="${W-m.r}" y="${H-4}" text-anchor="end">Gini, lower is fairer</text><text x="${m.l}" y="${m.t-2}" >overshoot, MWh</text>`;
+  const by={};pts.forEach(r=>(by[r[1]]=by[r[1]]||[]).push(r));
+  for(const[k,a]of Object.entries(by)){
+    if(a.length>1)g+=`<path d="${a.map((r,i)=>(i?'L':'M')+X(r[3]).toFixed(1)+' '+Y(r[4]).toFixed(1)).join('')}" fill="none" stroke="${col(k)}" stroke-width="2" opacity=".7"/>`;
+    a.forEach((r,i)=>{g+=`<circle data-k="${k}" data-i="${i}" cx="${X(r[3])}" cy="${Y(r[4])}" r="${a.length>1&&i!==2?5:7}" fill="${col(k)}" stroke="var(--bg)" stroke-width="2"/>`});
+    const L=a.at(-1),F=a[0];
+    if(k==='greedy')g+=`<text x="${X(L[3])+10}" y="${Y(L[4])-8}">greedy, every λ</text>`;
+    else if(a.length>1){g+=`<text x="${X(F[3])+8}" y="${Y(F[4])+(F[4]>L[4]?-8:16)}">λ 0.1</text><text x="${X(L[3])+8}" y="${Y(L[4])+(L[4]<F[4]?16:-8)}">λ 10</text>`}
+    else g+=`<text x="${Math.min(X(F[3])+9,W-90)}" y="${Y(F[4])-9}">${nm(k).toLowerCase()}</text>`;
+  }
+  svg.innerHTML=g;
+  svg.querySelectorAll('circle').forEach(c=>{const r=by[c.dataset.k][+c.dataset.i];
+    const f=e=>showTip(e,`<b>${nm(r[1])}</b>, λ = ${r[2]}<div class="r"><span>Gini</span><span>${fmt(r[3])}</span></div><div class="r"><span>Overshoot</span><span>${fmt(r[4])} MWh</span></div><div class="r"><span>Objective at this λ</span><span>${fmt(r[5])}</span></div>`);
+    c.addEventListener('pointermove',f);c.addEventListener('pointerdown',f);c.addEventListener('pointerleave',hideTip)});
+  const sa=by.ls_sa,il=by.ilp_range_8w;
+  $('#parSide').innerHTML=`<h3>At ${parN} feeders</h3>
+   <div class="big" style="margin-top:4px"><div><b>${fmt(sa[0][4])}→${fmt(sa.at(-1)[4])}</b><span>annealing overshoot, MWh, λ 0.1 to 10</span></div>
+   <div><b>${fmt(sa[0][3])}→${fmt(sa.at(-1)[3])}</b><span>annealing Gini over the same sweep</span></div></div>
+   <p>ILP range (8 workers) reaches Gini ${fmt(Math.min(...il.map(r=>r[3])))} at λ 0.1 but sheds ${fmt(il[0][4])} MWh extra to get there. Round robin is nearly as fair as greedy but overshoots ${fmt(by.round_robin[0][4])} MWh, because it takes feeders in a fixed rotation regardless of size.</p>`;
+}
+new ResizeObserver(drawPar).observe($('#parChart'));
+$('#parN').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;parN=+b.dataset.n;$$('#parN button').forEach(x=>x.setAttribute('aria-pressed',x===b));drawPar()});
+
+/* ---------- week ---------- */
+const days=DATA.e4.filter(r=>/^\d+$/.test(r.day));
+const wk=['static','round_robin','greedy','ls_sa','ilp_range_8w'];
+lineChart($('#weekChart'),{series:wk.map(k=>({key:k,name:nm(k),color:col(k),pts:days.map(r=>[+r.day,r[k]])})),yLog:true,xlab:'day',h:300,legend:$('#weekLegend'),tipx:v=>'after day '+v,xfmt:v=>'day '+v});
+const im=DATA.e4.find(r=>r.day.startsWith('interim max'));
+$('#weekSide').innerHTML=`<h3>Worst single day</h3><div class="strips">${wk.map(k=>`<div class="strip"><span>${nm(k)}</span><span class="b"><i style="width:${Math.max(.6,im[k]/0.7*100)}%;background:${col(k)}"></i></span><span class="v">${fmt(im[k])}</span></div>`).join('')}</div>
+<p class="cap">Highest per-day Gini over the week. Annealing ends the week fairest (${fmt(days.at(-1).ls_sa)}) yet its worst day is ${fmt(im.ls_sa)}, against ${fmt(im.greedy)} for greedy.</p>`;
+
+/* ---------- exact limits ---------- */
+$('#proof').innerHTML=DATA.pt.map(r=>`<div class="strip"><span>${r[0]} feeders</span><span class="b"><i style="width:${Math.max(.6,r[1]*100)}%;background:var(--c3)"></i></span><span class="v">${Math.round(r[1]*100)}%</span></div><div class="cap" style="margin:-4px 0 4px">${r[2]!=null?'median proof '+fmt(r[2])+' s':'no proof'}${r[3]?', '+r[3]+' not proved':''}${r[4]!=null?', gap '+fmt(r[4])+'%':''}</div>`).join('');
+const msS=['ilp_gini','ilp_range'].map(k=>({key:k,name:nm(k),color:col(k),pts:DATA.ms.filter(r=>r[1]===k).map(r=>[r[0],r[2]])}));
+lineChart($('#msChart'),{series:msS,xLog:true,yLog:true,h:260,legend:$('#msLegend'),tipx:v=>v+' feeders',yfmt:v=>v>=1e3?(v/1e3).toLocaleString('en')+'k':String(v)});
+const mcK=['ls_sa','ls_hill','ilp_range','ilp_gini'];
+lineChart($('#mcChart'),{series:mcK.map(k=>({key:k,name:nm(k),color:col(k),pts:DATA.mc.filter(r=>r[1]===k).map(r=>[r[0],r[4]])})),xLog:true,yLog:false,y0:0,ref:1,h:260,legend:$('#mcLegend'),tipx:v=>v+' feeders, 8c / 1c',yfmt:v=>v.toFixed(2)});
+lineChart($('#rtChart'),{series:[{key:'greedy',name:'Greedy',color:col('greedy'),pts:DATA.rt.map(r=>[r[0],r[1]])},{key:'static',name:'Static',color:col('static'),pts:DATA.rt.map(r=>[r[0],r[2]])}],xLog:true,yLog:true,h:260,xlab:'feeders',tipx:v=>v+' feeders',yfmt:v=>v<.01?(v*1000).toFixed(v<.001?2:1)+' ms':v<1?Math.round(v*1000)+' ms':v+' s'});
+const cbS=['static','round_robin','random','greedy','ls_sa','ilp_range_8w'];
+$('#burden').innerHTML=cbS.map(k=>{const g=c=>DATA.cb.find(r=>r[0]===200&&r[1]===k&&r[2]===c)[3];
+  return `<div style="margin-bottom:10px"><div style="font-size:14px">${nm(k)}</div>${['industrial','residential'].map(c=>`<div class="strip" style="grid-template-columns:6.5em minmax(0,1fr) 3em"><span class="cap" style="margin:0">${c}</span><span class="b"><i style="width:${g(c)/5*100}%;background:${col(k)};opacity:${c==='industrial'?1:.6}"></i></span><span class="v">${g(c).toFixed(1)} h</span></div>`).join('')}</div>`}).join('');
+
+/* ---------- rules ---------- */
+const cells=s=>`<div class="cells">${[...s].map(c=>`<i class="${{x:'s',X:'x',c:'c'}[c]||''}"></i>`).join('')}</div>`;
+const R=[['Cover the shortfall','In every hour, the load of the feeders switched off must be at least the shortfall.','..xx..x..xx.'],
+['Protect critical feeders','Hospitals and other critical feeders are never shed.','cccccccccccc'],
+['At most 2 hours in a row','A run of outages is capped; the third hour in a row (outlined) breaks the rule.','..xxX.......'],
+['At least 2 hours back on','Between two outages a feeder stays on for at least 2 hours. A single hour gap (outlined) is not allowed.','.xx.X.......'],
+['At most 6 hours a day','Each feeder loses at most 6 hours per calendar day. Runs can cross midnight.','xx..xx..xx..']];
+$('#rules').innerHTML=R.map(r=>`<div class="rule"><h3 style="color:#fff">${r[0]}</h3>${cells(r[2])}<p>${r[1]}</p></div>`).join('');
+$('#copy').addEventListener('click',async e=>{try{await navigator.clipboard.writeText($('#code').textContent);e.target.textContent='Copied'}catch(_){e.target.textContent='Select and copy'}setTimeout(()=>e.target.textContent='Copy',1600)});
+
+/* ======================= live simulator ======================= */
+const RAW={critical:[.90,.88,.87,.87,.88,.90,.95,1,1.05,1.08,1.1,1.1,1.1,1.1,1.08,1.05,1.05,1.05,1.05,1,.98,.95,.93,.90],
+industrial:[.8,.8,.8,.8,.8,.85,.95,1.05,1.1,1.1,1.1,1.1,1.05,1.1,1.1,1.1,1.05,1,.95,.9,.85,.85,.8,.8],
+residential:[.55,.5,.48,.47,.48,.55,.7,.85,.9,.85,.8,.8,.82,.8,.78,.8,.9,1.1,1.35,1.5,1.5,1.35,1.05,.75]};
+const CUR={};for(const k in RAW){const m=RAW[k].reduce((a,b)=>a+b)/24;CUR[k]=RAW[k].map(v=>v/m)}
+function rng(seed){let a=(seed*2654435761)>>>0||1;return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function gen(c){
+  const r=rng(c.seed),N=()=>Math.sqrt(-2*Math.log(1-r()))*Math.cos(2*Math.PI*r());
+  const n=c.n,D=c.D,H=24*D;
+  const base=Array.from({length:n},()=>Math.min(20,Math.max(.5,Math.exp(Math.log(2.5)+.8*N()))));
+  let nc=Math.min(Math.max(1,Math.round(.08*n)),n-1),ni=Math.min(Math.round(.2*n),n-nc);
+  const perm=[...Array(n).keys()];for(let i=n-1;i>0;i--){const j=Math.floor(r()*(i+1));[perm[i],perm[j]]=[perm[j],perm[i]]}
+  const cls=Array(n).fill('residential');perm.slice(0,nc).forEach(i=>cls[i]='critical');perm.slice(nc,nc+ni).forEach(i=>cls[i]='industrial');
+  const L=[];for(let i=0;i<n;i++){const row=new Float64Array(H),d=CUR[cls[i]].map(v=>base[i]*v*Math.exp(.05*N()));for(let t=0;t<H;t++)row[t]=d[t%24];L.push(row)}
+  const crit=cls.map(c=>c==='critical'),S=new Float64Array(H);
+  for(let t=0;t<H;t++){let tot=0,ncl=0;for(let i=0;i<n;i++){tot+=L[i][t];if(!crit[i])ncl+=L[i][t]}S[t]=Math.min(c.sf/100*tot*(.9+.2*r()),.6*ncl)}
+  const rank={critical:0,industrial:1,residential:2};
+  const order=[...Array(n).keys()].sort((a,b)=>rank[cls[a]]-rank[cls[b]]||base[b]-base[a]);
+  const nci=[...Array(n).keys()].filter(i=>!crit[i]);
+  return{n,D,H,L,S,cls,crit,base,order,nci,p:{mc:c.mc,mg:c.mg,md:c.md}};
+}
+function solve(I,kind,seed){
+  const{n,H,L,S,crit,p,nci}=I,x=new Uint8Array(n*H);
+  const cum=new Int32Array(n),run=new Int32Array(n),since=new Int32Array(n).fill(1e6),day=new Int32Array(n);
+  const can=i=>!crit[i]&&day[i]<p.md&&(run[i]>0?run[i]<p.mc:since[i]>=p.mg);
+  const prio=[...nci].sort((a,b)=>L[b][0]-L[a][0]);let ptr=0;const r=rng(seed+7);let unc=0;
+  for(let t=0;t<H;t++){
+    if(t%24===0)day.fill(0);
+    const need=S[t];let ord;
+    if(kind==='static')ord=prio.filter(can);
+    else if(kind==='round_robin'){ord=[];for(let k=0;k<nci.length;k++){const i=nci[(ptr+k)%nci.length];if(can(i))ord.push(i)}}
+    else if(kind==='random'){ord=nci.filter(can);for(let i=ord.length-1;i>0;i--){const j=Math.floor(r()*(i+1));[ord[i],ord[j]]=[ord[j],ord[i]]}}
+    else ord=nci.filter(can).sort((a,b)=>cum[a]-cum[b]||(run[b]>0)-(run[a]>0)||L[a][t]-L[b][t]);
+    let ch=[],tot=0;
+    for(const i of ord){if(tot>=need-1e-6)break;ch.push(i);tot+=L[i][t]}
+    if(tot<need-1e-6)unc++;
+    else if(kind==='greedy'){const tr=[...ch].sort((a,b)=>cum[b]-cum[a]||L[b][t]-L[a][t]);ch=tr.filter(i=>{if(tot-L[i][t]>=need-1e-6){tot-=L[i][t];return false}return true})}
+    if(kind==='round_robin'&&ch.length)ptr=(nci.indexOf(ch.at(-1))+1)%nci.length;
+    const sh=new Uint8Array(n);ch.forEach(i=>{sh[i]=1;x[i*H+t]=1});
+    for(let i=0;i<n;i++){if(sh[i]){run[i]++;cum[i]++;day[i]++}else if(run[i]>0){run[i]=0;since[i]=1}else since[i]++}
+  }
+  return x;
+}
+function giniH(h,m){let s=0,tot=0;const nz=[];for(let k=0;k<h.length;k++)if(h[k]){nz.push(k);tot+=h[k]*k}if(!tot)return 0;
+  for(let a=0;a<nz.length;a++)for(let b=a+1;b<nz.length;b++)s+=h[nz[a]]*h[nz[b]]*(nz[b]-nz[a]);return s/(m*tot)}
+function evalX(I,x){
+  const{n,H,L,S,nci}=I,hrs=new Int32Array(n),shed=new Float64Array(H);
+  for(let i=0;i<n;i++)for(let t=0;t<H;t++)if(x[i*H+t]){hrs[i]++;shed[t]+=L[i][t]}
+  let over=0,unc=0,sumS=0;for(let t=0;t<H;t++){sumS+=S[t];const d=shed[t]-S[t];if(d>0)over+=d;if(d<-1e-6)unc++}
+  const h=new Int32Array(H+1);nci.forEach(i=>h[hrs[i]]++);
+  const g=giniH(h,nci.length),hv=nci.map(i=>hrs[i]);
+  return{g,over,sumS,obj:g+over/sumS,unc,hrs,shed,min:Math.min(...hv),max:Math.max(...hv),hist:h};
+}
+
+const C=Object.assign({n:60,D:1,sf:15,mc:2,mg:2,md:6,seed:200,solver:'greedy'},store.get());
+const sim={};
+['n','D','sf','mc','mg','md','seed'].forEach(k=>{const el=$('#'+k);el.value=C[k];el.addEventListener('input',()=>{C[k]=Math.max(+el.min,Math.min(+el.max,+el.value||0));rebuild()})});
+$('#reseed').addEventListener('click',()=>{C.seed=Math.floor(Math.random()*99999);$('#seed').value=C.seed;rebuild()});
+$('#solverSeg').addEventListener('click',e=>{const b=e.target.closest('button[data-s]');if(!b||sim.busy)return;C.solver=b.dataset.s;pick(C.solver)});
+
+function rebuild(){
+  if(sim.busy)sim.cancel=true;
+  ['n','D','sf','mc','mg','md'].forEach(k=>$('#'+k+'-o').textContent=C[k]+(k==='sf'?'%':''));
+  store.set(C);
+  sim.I=gen(C);sim.res={};
+  for(const k of['static','round_robin','random','greedy']){const x=solve(sim.I,k,C.seed);sim.res[k]={x,e:evalX(sim.I,x)}}
+  pick(C.solver==='annealed'?'greedy':C.solver);
+}
+function pick(k){sim.cur=k;sim.x=sim.res[k].x;sim.e=sim.res[k].e;
+  $$('#solverSeg button[data-s]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.s===k));render()}
+function render(){drawBoard();reads();cmp();hist()}
+
+function reads(){const e=sim.e,I=sim.I;
+  $('#boardSub').textContent=`${nm(sim.cur)} · ${I.n} feeders · ${I.H} hours · seed ${C.seed}`;
+  const items=[[fmt(e.obj),'objective'],[fmt(e.g),'Gini'],[(100*e.over/e.sumS).toFixed(1)+'%','overshoot'],[e.min+'–'+e.max+' h','hours lost, range'],[e.unc?e.unc+' short':'all covered',e.unc?'hours uncovered':'coverage',e.unc]];
+  $('#reads').innerHTML=items.map(r=>`<div class="${r[2]?'warn':''}"><b>${r[0]}</b><span>${r[1]}</span></div>`).join('');
+}
+function cmp(){const ks=['static','random','round_robin','greedy'].concat(sim.res.annealed?['annealed']:[]);
+  const mx=Math.max(...ks.map(k=>isFinite(sim.res[k].e.obj)?sim.res[k].e.obj:0))||1;
+  $('#cmp').innerHTML=ks.map(k=>{const e=sim.res[k].e;return `<div class="strip" style="${k===sim.cur?'font-weight:600':''}"><span>${nm(k)}${e.unc?' *':''}</span><span class="b"><i style="width:${Math.max(.8,e.obj/mx*100)}%;background:${col(k)}"></i></span><span class="v">${fmt(e.obj)}</span></div>`}).join('')+(ks.some(k=>sim.res[k].e.unc)?'<p class="cap">* leaves some hours uncovered under these rules</p>':'');
+}
+function hist(){const e=sim.e,h=e.hist;let lo=e.min,hi=e.max;if(hi-lo<4){lo=Math.max(0,lo-2);hi=lo+Math.max(4,e.max-lo+2)}
+  const a=[];for(let k=lo;k<=hi;k++)a.push([k,h[k]||0]);const mx=Math.max(...a.map(r=>r[1]))||1;
+  $('#hist').innerHTML=a.map(r=>`<i style="height:${r[1]/mx*100}%" title="${r[1]} feeders lost ${r[0]} h"></i>`).join('');
+  $('#histx').innerHTML=`<span>${lo} h</span><span>${hi} h</span>`;
+  const top=a.reduce((b,r)=>r[1]>b[1]?r:b);
+  $('#histCap').textContent=`${top[1]} of ${sim.I.nci.length} sheddable feeders lost exactly ${top[0]} h. One tall bar means an even split.`;
+}
+
+const cv=$('#board');let geo={};
+function drawBoard(){
+  const I=sim.I,x=sim.x,e=sim.e,W=cv.clientWidth||600,dpr=devicePixelRatio||1;
+  const top=58,right=46,bottom=20,left=0,rows=I.n;
+  const ch=Math.max(1.5,Math.min(7,360/rows)),Hc=Math.round(top+rows*ch+bottom);
+  cv.style.height=Hc+'px';cv.width=Math.round(W*dpr);cv.height=Math.round(Hc*dpr);
+  const c=cv.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,W,Hc);
+  const gw=W-left-right,cw=gw/I.H;geo={top,ch,cw,left,gw,rows};
+  let mx=0;for(let t=0;t<I.H;t++)mx=Math.max(mx,I.S[t],e.shed[t]);
+  const sh=top-16;
+  for(let t=0;t<I.H;t++){const h=e.shed[t]/mx*sh;c.fillStyle=e.shed[t]<I.S[t]-1e-6?'#ffb020':'#c8322a';c.fillRect(left+t*cw+.5,top-8-h,Math.max(1,cw-1),h)}
+  c.strokeStyle='#ffffff';c.lineWidth=1.5;c.beginPath();
+  for(let t=0;t<I.H;t++){const y=top-8-I.S[t]/mx*sh;c.lineTo(left+t*cw,y);c.lineTo(left+(t+1)*cw,y)}c.stroke();
+  for(let r=0;r<rows;r++){const i=I.order[r],y=top+r*ch,row=I.L[i];let lm=0;for(let t=0;t<I.H;t++)lm=Math.max(lm,row[t]);
+    for(let t=0;t<I.H;t++){
+      if(I.crit[i])c.fillStyle='#e3e9ee';
+      else if(x[i*I.H+t])c.fillStyle='#ff3b2f';
+      else{const a=row[t]/lm;c.fillStyle=`rgb(${38+50*a|0},${46+58*a|0},${54+64*a|0})`}
+      c.fillRect(left+t*cw,y,cw-(cw>4?1:0),ch-(ch>3?1:0));
+    }
+    const hrs=e.hrs[i];c.fillStyle=I.crit[i]?'#3a434b':'#9aa4ad';c.fillRect(W-right+6,y,(right-10)*hrs/Math.max(1,e.max),Math.max(1,ch-(ch>3?1:0)));
+  }
+  c.fillStyle='#9aa4ad';c.font='12px Inter,sans-serif';c.textAlign='center';
+  for(let t=0;t<=I.H;t+=6){const xx=left+t*cw;if(t%24===0&&t){c.fillStyle='#ffffff55';c.fillRect(xx-1,top-4,1,rows*ch+4);c.fillStyle='#9aa4ad'}
+    if(t<I.H&&(I.D===1||t%12===0))c.fillText(t%24===0&&I.D>1?'day '+(t/24+1):String(t%24).padStart(2,'0'),Math.max(12,xx+(t%24===0&&I.D>1?18:0)),top+rows*ch+15)}
+  c.textAlign='left';c.fillText('MW',2,11);c.textAlign='right';c.fillText('hours',W-2,top-4);
+}
+const boardHover=ev=>{const r=cv.getBoundingClientRect(),px=ev.clientX-r.left,py=ev.clientY-r.top,I=sim.I;
+  const t=Math.floor((px-geo.left)/geo.cw),row=Math.floor((py-geo.top)/geo.ch);
+  if(t<0||t>=I.H){hideTip();return}
+  if(row<0){const s=I.S[t],d=sim.e.shed[t];showTip(ev,`<b>Hour ${String(t%24).padStart(2,'0')}:00${I.D>1?', day '+(Math.floor(t/24)+1):''}</b><div class="r"><span>Shortfall</span><span>${s.toFixed(1)} MW</span></div><div class="r"><span>Shed</span><span>${d.toFixed(1)} MW</span></div>`);return}
+  if(row>=geo.rows){hideTip();return}
+  const i=I.order[row],on=sim.x[i*I.H+t];
+  showTip(ev,`<b>Feeder ${i+1}</b>, ${I.cls[i]}<div class="r"><span>${String(t%24).padStart(2,'0')}:00${I.D>1?' day '+(Math.floor(t/24)+1):''}</span><span>${I.crit[i]?'protected':on?'shed':'powered'}</span></div><div class="r"><span>Load</span><span>${I.L[i][t].toFixed(2)} MW</span></div><div class="r"><span>Hours lost</span><span>${sim.e.hrs[i]}</span></div>`)};
+cv.addEventListener('pointermove',boardHover);cv.addEventListener('pointerdown',boardHover);cv.addEventListener('pointerleave',hideTip);
+const boardRO=new ResizeObserver(()=>sim.I&&drawBoard());boardRO.observe(cv);
+
+$('#anneal').addEventListener('click',()=>{
+  if(sim.busy)return;
+  const I=sim.I,{n,H,L,S,nci,p}=I,x=sim.res.greedy.x.slice(),m=nci.length;
+  const hrs=new Int32Array(n),shed=new Float64Array(H),h=new Int32Array(H+2);let sumS=0;
+  for(let i=0;i<n;i++)for(let t=0;t<H;t++)if(x[i*H+t]){hrs[i]++;shed[t]+=L[i][t]}
+  nci.forEach(i=>h[hrs[i]]++);let over=0;for(let t=0;t<H;t++){sumS+=S[t];over+=Math.max(0,shed[t]-S[t])}
+  const flip=(i,t,v)=>{x[i*H+t]=v;const d=v?1:-1;h[hrs[i]]--;hrs[i]+=d;h[hrs[i]]++;over-=Math.max(0,shed[t]-S[t]);shed[t]+=d*L[i][t];over+=Math.max(0,shed[t]-S[t])};
+  const ok=i=>{let run=0,gap=1e9,day=0;const o=i*H;for(let t=0;t<H;t++){if(t%24===0)day=0;if(x[o+t]){if(run===0&&gap<p.mg)return false;run++;day++;gap=0;if(run>p.mc||day>p.md)return false}else{run=0;gap++}}return true};
+  const obj=()=>giniH(h,m)+over/sumS;
+  let cur=obj(),best=cur;const bestX=x.slice(),R=rng(C.seed+99);
+  const frames=reduce?1:80,per=reduce?240000:3000,total=frames*per,T0=.004,T1=2e-6;let k=0;
+  sim.busy=true;sim.cancel=false;$('#anneal').disabled=true;$('#anneal').textContent='Annealing';
+  const pickF=(t,v)=>{for(let j=0;j<25;j++){const i=nci[Math.floor(R()*m)];if(x[i*H+t]===v)return i}return -1};
+  const step=()=>{
+    if(sim.cancel){done(false);return}
+    for(let j=0;j<per;j++,k++){
+      const T=T0*(T1/T0)**(k/total),t=Math.floor(R()*H),u=R();let a=-1,b=-1;
+      if(u<.6){a=pickF(t,1);b=pickF(t,0);if(a<0||b<0||shed[t]-L[a][t]+L[b][t]<S[t]-1e-6)continue;flip(a,t,0);flip(b,t,1);if(!ok(a)||!ok(b)){flip(b,t,0);flip(a,t,1);continue}}
+      else if(u<.85){a=pickF(t,1);if(a<0||shed[t]-L[a][t]<S[t]-1e-6)continue;flip(a,t,0);if(!ok(a)){flip(a,t,1);continue}}
+      else{b=pickF(t,0);if(b<0)continue;flip(b,t,1);if(!ok(b)){flip(b,t,0);continue}}
+      const nv=obj();
+      if(nv<=cur||R()<Math.exp((cur-nv)/T)){cur=nv;if(cur<best-1e-12){best=cur;bestX.set(x)}}
+      else{if(a>=0&&b>=0){flip(b,t,0);flip(a,t,1)}else if(a>=0)flip(a,t,1);else flip(b,t,0)}
+    }
+    sim.cur='annealed';sim.x=x;sim.e=evalX(I,x);
+    $('#anneal').textContent=`Annealing ${Math.round(k/total*100)}%`;render();
+    if(k<total)requestAnimationFrame(step);else done(true);
+  };
+  const done=fin=>{sim.busy=false;$('#anneal').disabled=false;$('#anneal').textContent='Anneal from greedy';
+    if(!fin)return;
+    sim.res.annealed={x:bestX,e:evalX(I,bestX)};
+    $$('#solverSeg button[data-s]').forEach(b=>b.setAttribute('aria-pressed','false'));
+    sim.cur='annealed';sim.x=bestX;sim.e=sim.res.annealed.e;render()};
+  requestAnimationFrame(step);
+});
+
+rebuild();
+}
+</script>
+</body>
+</html>

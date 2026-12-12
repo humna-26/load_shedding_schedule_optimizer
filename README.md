@@ -36,6 +36,22 @@ annealing / hill climbing; 10 s by default). Options go through
 `--solver-opts`, e.g. `--solvers greedy,ilp --time-limit 30 --solver-opts "fairness=range"`.
 Report runs: `python scripts/ilp_report.py`, `python scripts/ls_report.py`.
 
+## Dashboard
+
+```bash
+pip install -r dashboard/requirements.txt     # adds streamlit and plotly
+streamlit run dashboard/app.py                # from the repository root
+```
+
+A Streamlit front end on the real package, with sidebar pages: How it works
+(plain-language intro), Plan (run any registered solver with all its options, see
+the outage board, check the rules, inspect one feeder and flip cells by hand),
+Compare (several solvers on one grid, the `loadshed.run` table, CSV export),
+About this grid (`sanity_check`, demand curves), and Project results (browse
+`results*/` and `figures*/`, rebuild summaries and figures, plan or launch
+experiment runs). Grid settings live in the sidebar and can be saved as JSON.
+`dashboard/index.html` is a standalone browser version that needs no Python.
+
 ## Quick example
 
 ```python
