@@ -1,1 +1,1 @@
-F3 and F4 are copied from figures/ (session 5, results/, seeds 100+): E2 (ILP hardness) and E3 (heuristic runtimes) were not re-run in session 6. All other figures come from results_v2/ (test seeds 200+) and results/tuning.csv (F8, seeds 0-9).
+F3 and F4 are drawn from results/ (round 1, seeds 100+): E2 (ILP hardness) and E3 (heuristic runtimes) were not re-run. F8 comes from results/tuning.csv (tuning seeds 0-9). All other figures come from results_v2/ (test seeds 200+).

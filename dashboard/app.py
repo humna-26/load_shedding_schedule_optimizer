@@ -75,6 +75,9 @@ METHODS = {
     "ls_hill_x8": ("Hill climbing, 8 tries", "Like 'Improve step by step' but only accepts "
                    "changes that do not make things worse. 8 copies in parallel.", "#ee7fac"),
 }
+# Colours for the experiment variant names used in results*/ (Project results page).
+VARIANT_COL = {"ilp_gini": "#f2a600", "ilp_range": "#00b894", "ls_sa": "#f47230",
+               "ls_hill": "#ee7fac"}
 BASIC = ["greedy", "static", "round_robin", "random"]
 TIMED = [m for m in SOLVERS if m not in BASIC]
 
@@ -241,7 +244,7 @@ def show(fig, h=None):
                       legend=dict(orientation="h", y=-0.2), paper_bgcolor="#ffffff")
     if h:
         fig.update_layout(height=h)
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
 
 
 def topbar(title: str):
@@ -613,7 +616,7 @@ def page_plan():
             seed_ = int(st.number_input("Random seed for the method", 0, 10**6,
                                         int(inst.seed or 0), key="run_seed"))
             kw = settings(m, "run")
-        if st.button("Make a plan", type="primary", use_container_width=True):
+        if st.button("Make a plan", type="primary", width="stretch"):
             with st.spinner(f"Planning with {name(m)}" + (f", up to {tl:g} s" if tl else "")):
                 try:
                     solve(m, kw, tl, seed_)
@@ -639,7 +642,8 @@ def page_plan():
                 "hour. Light rows are critical areas that are never cut.")
             return
         R = ss.runs[ss.active]
-        sol, mt = R["sol"], R["metrics"]
+        sol = R["sol"]
+        mt = evaluate(inst, sol, lam=lam)   # re-score so a changed λ is reflected
         ok, viol = check_feasibility(inst, sol)
         pill = ("<span class='pill ok'>all rules kept</span>" if ok else
                 f"<span class='pill bad'>{len(viol)} rule problem(s)</span>")
@@ -713,7 +717,7 @@ def page_plan():
                                  "average hours cut": round(float(sh[k].mean()), 2),
                                  "MWh cut per 1000 people":
                                      round(1000 * mwh[k].sum() / max(inst.consumers[k].sum(), 1), 3)})
-            st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+            st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
             v = np.sort(shed_hours(sol)[nc_mask].astype(float))
             cum = np.concatenate([[0], np.cumsum(v)]) / max(v.sum(), 1e-12)
             p = np.linspace(0, 1, len(cum))
@@ -739,7 +743,7 @@ def page_plan():
                     show(fig, 260)
             if isinstance(meta.get("moves"), dict):
                 st.markdown("Changes tried and accepted")
-                st.dataframe(pd.DataFrame(meta["moves"]).T, use_container_width=True)
+                st.dataframe(pd.DataFrame(meta["moves"]).T, width="stretch")
             if "objectives" in meta:
                 st.markdown("Score of each parallel try")
                 st.bar_chart(pd.Series(meta["objectives"], name="score"))
@@ -763,7 +767,9 @@ def page_plan():
         fc_, ed_ = st.columns([1.4, 1], gap="large")
         fc = FlipChecker(sol.x, inst.params, nc_mask)
         with fc_:
-            i = int(st.selectbox("Area", list(row_order(inst)), key="insp_i",
+            opts_i = list(row_order(inst))
+            first_nc = next((k for k, j in enumerate(opts_i) if inst.cls[j] != "critical"), 0)
+            i = int(st.selectbox("Area", opts_i, index=first_nc, key="insp_i",
                                  format_func=lambda i: f"Area {i}, {inst.cls[i]}, "
                                                        f"{inst.L[i].mean():.1f} MW on average"))
             row = sol.x[i]
@@ -785,7 +791,7 @@ def page_plan():
             st.markdown(f"Area {i} at {t % 24:02d}:00 is **{now}**. Changing it "
                         f"**{'keeps' if allowed else 'breaks'}** this area's outage rules.")
             b1, b2 = st.columns(2)
-            if b1.button("Switch this hour", use_container_width=True, type="primary"):
+            if b1.button("Switch this hour", width="stretch", type="primary"):
                 x2 = sol.x.copy()
                 x2[i, t] = not x2[i, t]
                 ss.edit_hist.append((ss.active, sol))
@@ -795,7 +801,7 @@ def page_plan():
                                             "method": "manual"}
                 set_active("Manual change")
                 st.rerun()
-            if b2.button("Undo", use_container_width=True, disabled=not ss.edit_hist):
+            if b2.button("Undo", width="stretch", disabled=not ss.edit_hist):
                 lbl, prev = ss.edit_hist.pop()
                 if lbl == "Manual change":
                     ss.runs[lbl]["sol"] = prev
@@ -807,7 +813,7 @@ def page_plan():
             st.download_button("Download this plan (CSV)",
                                pd.DataFrame(sol.x.astype(int),
                                             index=[f"area {k}" for k in range(inst.n)]).to_csv(),
-                               file_name="plan.csv", use_container_width=True)
+                               file_name="plan.csv", width="stretch")
 
 
 def page_compare():
@@ -865,7 +871,7 @@ def page_compare():
         "overall score": df.objective.round(4),
         "time, s": df.runtime_s.round(3)}).sort_values("overall score")
     st.markdown("#### Ranking")
-    st.dataframe(nice, hide_index=True, use_container_width=True)
+    st.dataframe(nice, hide_index=True, width="stretch")
     a, b = st.columns(2)
     with a:
         st.markdown("#### Overall score")
@@ -956,7 +962,7 @@ def page_grid():
                                    "average MW": inst.L.mean(axis=1).round(3),
                                    "peak MW": inst.L.max(axis=1).round(3),
                                    "people": inst.consumers}),
-                     hide_index=True, use_container_width=True)
+                     hide_index=True, width="stretch")
 
 
 def page_results():
@@ -985,7 +991,7 @@ def page_results():
             st.info(f"No charts in {figdir.name}/.")
         cols = st.columns(2)
         for k, p in enumerate(figs):
-            cols[k % 2].image(str(p), caption=p.name, use_container_width=True)
+            cols[k % 2].image(str(p), caption=p.name, width="stretch")
 
     with s3:
         try:
@@ -1022,14 +1028,15 @@ def page_results():
                 if len(q):
                     fig.add_scatter(x=q[xk], y=q["mean"], name=v, mode="lines+markers",
                                     error_y=dict(array=q["std"].fillna(0), thickness=1),
-                                    line=dict(color=colour(v.split("[")[0]), width=2))
+                                    line=dict(color=VARIANT_COL.get(v.split("[")[0], colour(v.split("[")[0])),
+                                              width=2))
             logy = metric in ("objective", "runtime_s", "gini") and (g["mean"] > 0).all()
             fig.update_layout(xaxis_title=xk, yaxis_title=ml,
                               xaxis_type="log" if xk == "n" else None,
                               yaxis_type="log" if logy else None)
             show(fig, 420)
             with st.expander(f"The {len(dd)} rows behind this chart"):
-                st.dataframe(dd.drop(columns=["extra"]), use_container_width=True)
+                st.dataframe(dd.drop(columns=["extra"]), width="stretch")
 
     with s4:
         files = (sorted((rpath / "tables").glob("*.csv")) if (rpath / "tables").exists() else []) \
@@ -1037,7 +1044,7 @@ def page_results():
         if files:
             pk = st.selectbox("Table", files, key="tbl",
                               format_func=lambda p: str(p.relative_to(rpath)))
-            st.dataframe(pd.read_csv(pk), use_container_width=True, hide_index=True)
+            st.dataframe(pd.read_csv(pk), width="stretch", hide_index=True)
             st.download_button("Download", pk.read_bytes(), file_name=pk.name)
         else:
             st.info("No tables in this folder.")
@@ -1053,13 +1060,13 @@ def page_results():
         how(f"Recreates the summary and tables in {rd}/ and the charts in {figdir.name}/ "
             "from the saved runs. Nothing is re-solved; takes a few seconds.")
         c1, c2, c3 = st.columns(3)
-        if c1.button("Rebuild summary", use_container_width=True):
+        if c1.button("Rebuild summary", width="stretch"):
             with st.spinner("Working"):
                 st.code(run_py(["-m", "experiments.aggregate", rd])[-6000:])
-        if c2.button("Redraw charts", use_container_width=True):
+        if c2.button("Redraw charts", width="stretch"):
             with st.spinner("Working"):
                 st.code(run_py(["-m", "experiments.plot", rd, figdir.name])[-6000:])
-        if c3.button("Rebuild tuning summary", use_container_width=True,
+        if c3.button("Rebuild tuning summary", width="stretch",
                      disabled=not (rpath / "tuning.csv").exists()):
             with st.spinner("Working"):
                 st.code(run_py(["-m", "experiments.tuning", rd])[-6000:])
@@ -1082,12 +1089,12 @@ def page_results():
         if not quick:
             st.warning("Not in quick mode: this adds to the real results folders and takes hours.")
         c1, c2 = st.columns(2)
-        if c1.button("Show what would run", use_container_width=True, disabled=not which):
+        if c1.button("Show what would run", width="stretch", disabled=not which):
             with st.spinner("Planning"):
                 st.code(run_py(args + ["--dry-run"], timeout=300)[-8000:])
         proc = ss.bg_proc
         busy = proc is not None and proc["p"].poll() is None
-        if c2.button("Start in background", use_container_width=True, type="primary",
+        if c2.button("Start in background", width="stretch", type="primary",
                      disabled=busy or not which):
             log = ROOT / "dashboard" / "last_run.log"
             p = subprocess.Popen([sys.executable, *args], cwd=ROOT,
@@ -1100,8 +1107,8 @@ def page_results():
             state = "running" if busy else f"finished (exit code {proc['p'].returncode})"
             st.markdown(f"Background run: **{state}**, {(time.time() - proc['t0']) / 60:.1f} min.")
             b1, b2 = st.columns(2)
-            b1.button("Refresh", use_container_width=True)
-            if busy and b2.button("Stop", use_container_width=True):
+            b1.button("Refresh", width="stretch")
+            if busy and b2.button("Stop", width="stretch"):
                 proc["p"].terminate()
                 st.rerun()
             try:
@@ -1165,7 +1172,7 @@ with st.sidebar:
             st.stop()
     st.download_button("Save this grid", grid_to_json(inst),
                        file_name=f"grid_{inst.n}areas_{inst.D}days_{inst.seed}.json",
-                       mime="application/json", use_container_width=True)
+                       mime="application/json", width="stretch")
     with st.expander("Scoring weight (advanced)"):
         lam = st.number_input("Weight of extra power cut (λ)", 0.0, 100.0, 1.0, step=0.1,
                               key="lam")

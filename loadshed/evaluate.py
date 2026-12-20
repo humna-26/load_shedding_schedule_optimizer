@@ -2,7 +2,7 @@
 
 Fairness metrics (Gini, shed-hour stats) are computed over NON-CRITICAL feeders
 only: critical feeders are always 0 by constraint and would otherwise make
-every schedule look unfair. See CONTEXT.md.
+every schedule look unfair.
 """
 from __future__ import annotations
 

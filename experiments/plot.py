@@ -340,9 +340,9 @@ def f8(tuning_dir, out):
     return _save(fig, out, "F8_tuning.png")
 
 
-def plot_v2(results_dir="results_v2", figures_dir="figures_v2", tuning_dir="results",
-            old_figures="figures") -> list[str]:
-    import shutil
+def plot_v2(results_dir="results_v2", figures_dir="figures_v2", tuning_dir="results") -> list[str]:
+    """Final figures. F3/F4 (E2 ILP hardness, E3 heuristic runtimes) and F8 (tuning)
+    are drawn from the round-1 folder `tuning_dir`; E2/E3 were not re-run."""
     from experiments.run_v2 import ls_frozen
     df = load(results_dir)
     q = drop_unsolved(df, unsolved_instances(df))
@@ -353,17 +353,13 @@ def plot_v2(results_dir="results_v2", figures_dir="figures_v2", tuning_dir="resu
              f2(q, figures_dir), f5_v2(q, results_dir, figures_dir),
              f6(q, results_dir, figures_dir), f7_v2(q, figures_dir, ls_frozen()),
              f8(tuning_dir, figures_dir)]
-    os.makedirs(figures_dir, exist_ok=True)
-    for fn in ("F3_runtime_and_model_size.png", "F4_ilp_proof_time.png"):
-        src = os.path.join(old_figures, fn)
-        if os.path.exists(src):
-            shutil.copy(src, os.path.join(figures_dir, fn))
-            paths.append(os.path.join(figures_dir, fn))
+    round1 = load(tuning_dir)
+    paths += [f3(round1, figures_dir), f4(round1, figures_dir)]
     with open(os.path.join(figures_dir, "NOTE.md"), "w", encoding="utf-8") as f:
-        f.write("F3 and F4 are copied from figures/ (session 5, results/, seeds 100+): E2 (ILP "
-                "hardness) and E3 (heuristic runtimes) were not re-run in session 6. All other "
-                f"figures come from {results_dir}/ (test seeds 200+) and {tuning_dir}/tuning.csv "
-                "(F8, seeds 0-9).\n")
+        f.write(f"F3 and F4 are drawn from {tuning_dir}/ (round 1, seeds 100+): E2 (ILP "
+                "hardness) and E3 (heuristic runtimes) were not re-run. F8 comes from "
+                f"{tuning_dir}/tuning.csv (tuning seeds 0-9). All other figures come from "
+                f"{results_dir}/ (test seeds 200+).\n")
     return [p for p in paths if p]
 
 

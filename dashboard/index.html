@@ -4,7 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Load-shedding control board</title>
-<meta name="claude:search" content="An interactive dashboard for a load-shedding schedule optimizer. A live outage board shows which feeders are switched off each hour, with sliders for feeders, days, shortfall and outage rules, and solvers that can be compared or annealed in place. Below it, benchmark charts compare greedy, simulated annealing, ILP and baseline schedulers on fairness, overshoot and runtime. It looks like a steel grey grid control room panel with a dark screen and red outage cells.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap">
 <style>
@@ -247,7 +246,7 @@ python -m experiments.run_v2</pre></div>
 </div></section>
 
 <footer class="band"><div class="wrap foot">
-  <p>Benchmark figures come from results_v2 (session 6, test seeds 200 to 209, defaults frozen on tuning seeds 0 to 9). ILP proof time, model size and greedy runtime come from results (session 5).</p>
+  <p>Benchmark figures come from results_v2 (test seeds 200 to 209, defaults frozen on tuning seeds 0 to 9). ILP proof time, model size and greedy runtime come from results (round 1).</p>
   <p>The outage board is computed live in this page.</p>
 </div></footer>
 

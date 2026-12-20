@@ -1,7 +1,7 @@
 """Core data model: problem parameters, instances and solutions.
 
 These classes are the stable contract between the generator, the evaluator and
-all solvers. See CONTEXT.md for the full specification.
+all solvers.
 """
 from __future__ import annotations
 

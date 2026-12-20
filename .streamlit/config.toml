@@ -22,3 +22,6 @@ primaryColor = "#ff4a3d"
 
 [server]
 runOnSave = false
+
+[client]
+toolbarMode = "viewer"   # hide Streamlit developer options (Deploy button)
