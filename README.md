@@ -24,7 +24,8 @@ search (hill climbing and simulated annealing).
 **Main result.** With equal time per solver, simulated annealing started from the greedy
 plan has the lowest score at every size from 10 to 1,000 feeders (0.0142 at 100 feeders,
 against 0.0396 for greedy and 0.0340 for the best ILP). The ILP only helps on very small
-grids. Full write-up: [`report/Load-Shedding_Project_Report.docx`](report/Load-Shedding_Project_Report.docx).
+grids. Full write-up: [`report/Load-Shedding_Project_Report.docx`](report/Load-Shedding_Project_Report.docx);
+slides: [`report/Load-Shedding_Presentation.pptx`](report/Load-Shedding_Presentation.pptx).
 
 ## Repository layout
 
@@ -43,7 +44,7 @@ dashboard/
 results_v2/, figures_v2/  FINAL results and figures (test seeds 200-209)
 results/                  round-1 runs: source of E2 (ILP hardness), E3 (runtimes),
                           E6b-d and the tuning study (results/tuning.csv)
-report/                   project report
+report/                   project report (Word) and presentation (PowerPoint)
 run_dashboard.bat         one-click dashboard launcher for Windows
 ```
 
