@@ -15,9 +15,7 @@ import inspect
 import json
 import math
 import os
-import subprocess
 import sys
-import time
 from pathlib import Path
 
 import numpy as np
@@ -31,14 +29,13 @@ if str(ROOT) not in sys.path:
 os.chdir(ROOT)
 
 from loadshed import (CLASSES, Instance, Params, Solution, check_feasibility,  # noqa: E402
-                      evaluate, generate_instance, objective, runs, sanity_check, shed_hours)
+                      evaluate, generate_instance, runs, sanity_check, shed_hours)
 from loadshed.evaluate import COVER_TOL, temporal_violations  # noqa: E402
 from loadshed.generator import MAX_SHORTFALL_OF_NONCRITICAL, daily_curve, max_shed_slots  # noqa: E402
-from loadshed.run import _coerce, build_solver, format_table, parse_solver_opts  # noqa: E402
+from loadshed.run import _coerce, parse_solver_opts  # noqa: E402
 from loadshed.solvers import SOLVERS, FlipChecker  # noqa: E402
 from loadshed.solvers.greedy import TIEBREAKS  # noqa: E402
-from loadshed.solvers.ilp import (FAIRNESS_MODES, ILPSolver, default_h_ref,  # noqa: E402
-                                  model_objective_value)
+from loadshed.solvers.ilp import FAIRNESS_MODES, ILPSolver  # noqa: E402
 from loadshed.solvers.local_search import DEFAULT_WEIGHTS, MOVES, LocalSearchSolver  # noqa: E402
 
 st.set_page_config(page_title="Load-shedding planner", layout="wide",
@@ -49,37 +46,34 @@ CLASS_COL = {"critical": "#5b646c", "industrial": "#257de0", "residential": "#f4
 CLASS_NAME = {"critical": "Critical (hospitals etc.)", "industrial": "Industrial",
               "residential": "Residential"}
 
-# Friendly name, one-line description, colour. Keys are the registry names.
+# The methods offered in the dashboard: the same seven as in the presentation.
+# key: (friendly name, one-line description, colour)
 METHODS = {
-    "greedy": ("Fair greedy", "Fast. Every hour it cuts the areas that have lost the least "
+    "greedy": ("Greedy", "Fast. Every hour it switches off the areas that have lost the least "
                "power so far.", "#257de0"),
-    "static": ("Fixed list", "Unfair on purpose, for comparison. Always cuts the biggest "
-               "areas first.", "#ec4647"),
-    "round_robin": ("Take turns", "Simple baseline. Goes around the list of areas in a "
+    "local_search": ("Simulated annealing", "Starts from the greedy plan and keeps making small "
+                     "changes that improve it. Sometimes accepts a worse change so it does not "
+                     "get stuck. Runs for the time you give it.", "#f47230"),
+    "hill": ("Hill climbing", "Like simulated annealing, but only keeps changes that do not make "
+             "the plan worse. Simpler, and gets stuck sooner.", "#ee7fac"),
+    "ilp": ("Exact solver (ILP)", "Turns the problem into one big maths puzzle and lets a solver "
+            "(OR-Tools) search for the best plan. Only finishes on very small grids.", "#00b894"),
+    "round_robin": ("Taking turns", "Simple baseline. Goes around the list of areas in a "
                     "circle.", "#008a17"),
     "random": ("Random", "Baseline. Picks areas at random every hour.", "#6a4ce2"),
-    "local_search": ("Improve step by step", "Starts from the fair greedy plan and keeps "
-                     "making small changes that make it fairer (simulated annealing). Runs "
-                     "for the time you give it.", "#f47230"),
-    "ilp": ("Exact optimiser", "A mathematical solver (OR-Tools CP-SAT) searches for the best "
-            "possible plan. It can only prove the best on very small grids.", "#00b894"),
-    "ilp_range_8w": ("Exact optimiser, 8 cores (range)", "The exact optimiser on 8 CPU cores, "
-                     "measuring fairness as the gap between the most and least cut areas.",
-                     "#00b894"),
-    "ilp_gini_8w": ("Exact optimiser, 8 cores (Gini)", "The exact optimiser on 8 CPU cores, "
-                    "measuring fairness with the Gini score.", "#f2a600"),
-    "multistart": ("Many tries in parallel", "Runs a method several times at once on separate "
-                   "CPU cores and keeps the best plan.", "#9887ef"),
-    "ls_sa_x8": ("Improve step by step, 8 tries", "8 copies of 'Improve step by step' in "
-                 "parallel; keeps the best.", "#f47230"),
-    "ls_hill_x8": ("Hill climbing, 8 tries", "Like 'Improve step by step' but only accepts "
-                   "changes that do not make things worse. 8 copies in parallel.", "#ee7fac"),
+    "static": ("Static list", "Unfair on purpose, for comparison. Always cuts the same big "
+               "areas first.", "#ec4647"),
 }
-# Colours for the experiment variant names used in results*/ (Project results page).
-VARIANT_COL = {"ilp_gini": "#f2a600", "ilp_range": "#00b894", "ls_sa": "#f47230",
-               "ls_hill": "#ee7fac"}
+# Which solver in the code runs each method, and its fixed settings.
+SOLVER_OF = {"hill": ("local_search", {"mode": "hill"})}
+
+
+def solver_of(m: str) -> tuple[str, dict]:
+    return SOLVER_OF.get(m, (m, {}))
+
+
 BASIC = ["greedy", "static", "round_robin", "random"]
-TIMED = [m for m in SOLVERS if m not in BASIC]
+TIMED = ["local_search", "hill", "ilp"]
 
 
 def name(m: str) -> str:
@@ -187,6 +181,15 @@ button[data-baseweb="tab"]:hover { color: var(--red); }
   font-weight:600; vertical-align:middle; }
 .ok { background:#d9f2e3; color:#0b5d2a; } .bad { background:#fde0de; color:#9b1a12; }
 .how { color:#4b535a; font-size:15px; margin:-4px 0 10px; }
+.stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:12px;
+  margin:4px 0 22px; }
+.stat { background:#fff; border:1px solid var(--line); border-radius:12px; padding:14px 16px;
+  transition: transform .2s var(--ease), box-shadow .2s var(--ease); }
+.stat:hover { transform:translateY(-2px); box-shadow:0 10px 24px rgba(12,13,14,.08); }
+.stat small { display:block; color:#4b535a; font-size:14px; font-weight:500; }
+.stat b { display:block; font:600 28px/1.15 "Inter Tight",sans-serif; color:var(--ink);
+  margin:6px 0 4px; overflow-wrap:break-word; }
+.stat span { display:block; color:#6b747c; font-size:13px; line-height:1.35; }
 .hero { background:#0c0d0e; color:#eef0f2; border-radius:18px; padding:clamp(22px,4vw,44px);
   position:relative; overflow:hidden; margin-bottom:22px; }
 .hero h1 { color:#fff; font-size:clamp(30px,4vw,48px); line-height:1.05; margin:0 0 12px;
@@ -238,6 +241,13 @@ def how(text: str):
     st.markdown(f'<p class="how">{text}</p>', unsafe_allow_html=True)
 
 
+def stat_cards(items):
+    """Score cards that wrap instead of cutting text off with '...'."""
+    cards = "".join(f'<div class="stat"><small>{label}</small><b>{value}</b><span>{note}</span></div>'
+                    for label, value, note in items)
+    st.markdown(f'<div class="stats">{cards}</div>', unsafe_allow_html=True)
+
+
 def show(fig, h=None):
     fig.update_layout(template="plotly_white", font=dict(family="Inter, sans-serif", size=13),
                       margin=dict(l=10, r=10, t=30, b=10), hoverlabel=dict(font_size=13),
@@ -259,7 +269,6 @@ ss = st.session_state
 ss.setdefault("runs", {})
 ss.setdefault("active", None)
 ss.setdefault("edit_hist", [])
-ss.setdefault("bg_proc", None)
 ss.setdefault("pick_ver", 0)
 
 
@@ -317,6 +326,38 @@ LABELS = {
     "p_unmet_slot": "Chance to focus on an uncovered hour", "k": "Parallel copies",
     "base": "Method to run in parallel", "base_opts": "Settings for that method",
 }
+# The few settings shown under "Advanced settings". All others keep the default values
+# that were tuned and used in the experiments.
+SIMPLE_SETTINGS = {
+    "greedy": ["tiebreak", "continue_bonus"],
+    "local_search": ["init", "accept0", "restarts"],
+    "hill": ["init", "restarts"],
+    "ilp": ["fairness", "num_workers", "warm_start", "keep_best"],
+}
+SIMPLE_LABELS = {
+    "tiebreak": "If two areas have lost the same hours, switch off first",
+    "continue_bonus": "Keep an area that is already off, off for one more hour",
+    "init": "Start from the plan made by",
+    "accept0": "How often to accept a worse change at the start",
+    "restarts": "Number of fresh starts",
+    "fairness": "How to measure fairness",
+    "num_workers": "Processor cores to use (empty = all)",
+    "warm_start": "Give it the greedy plan as a starting point",
+    "keep_best": "If the greedy plan is better, use that instead",
+}
+SIMPLE_HELP = {
+    "tiebreak": "Only matters when two areas are tied on hours lost.",
+    "continue_bonus": "Gives fewer, longer outages and less switching on and off.",
+    "init": "The method that makes the first plan, which is then improved step by step.",
+    "accept0": "0.1 means about 1 worse change in 10 is accepted at the start. Higher tries "
+               "more new ideas. 0 makes it behave like hill climbing.",
+    "restarts": "Splits the time into this many separate tries and keeps the best plan.",
+    "fairness": "Gini is the real fairness score but slow on big grids. The gap between "
+                "the most and least cut area is quicker to work with.",
+    "num_workers": "More cores usually find a better plan in the same time.",
+    "warm_start": "The solver then has a good plan from the very first second.",
+    "keep_best": "So the result is never worse than greedy.",
+}
 # What each setting does, shown when hovering the help icon.
 DESCR = {
     # fair greedy
@@ -334,7 +375,7 @@ DESCR = {
                 "the most and least cut area (much faster).",
     "num_workers": "How many CPU threads the optimiser may use. Leave empty to use all of "
                    "them. More threads usually finds better plans in the same time.",
-    "warm_start": "Give the optimiser the fair greedy plan as a starting point, so it has a "
+    "warm_start": "Give the optimiser the greedy plan as a starting point, so it has a "
                   "good plan from the first second.",
     "feasibility_only": "Stop as soon as any plan that keeps all the rules is found, without "
                         "trying to make it fair.",
@@ -343,7 +384,7 @@ DESCR = {
     "max_deterministic_time": "A work limit instead of a clock limit, so the same run gives "
                               "the same answer every time. Use it with 1 CPU thread. Leave "
                               "empty to use the time limit only.",
-    "keep_best": "Compare the optimiser's plan with the fair greedy plan and return whichever "
+    "keep_best": "Compare the optimiser's plan with the greedy plan and return whichever "
                  "scores better.",
     "repair_hint": "Let the optimiser fix small rule problems in the starting plan before "
                    "searching. Automatic turns it on only when 1 CPU thread is used.",
@@ -395,14 +436,16 @@ MOVE_DESCR = {"remove": "Turn one cut off, if the hour stays covered.",
               "shift": "Move one area's cut to a nearby hour.",
               "add": "Add a cut, mostly to hours that are not covered."}
 CHOICES = {"tiebreak": list(TIEBREAKS), "fairness": list(FAIRNESS_MODES), "mode": ["sa", "hill"],
-           "init": [s for s in SOLVERS if s not in ("local_search", "multistart", "ls_sa_x8",
-                                                    "ls_hill_x8")],
+           "init": ["greedy", "round_robin", "random", "static"],
            "base": [s for s in SOLVERS if s not in ("multistart", "ls_sa_x8", "ls_hill_x8")]}
-CHOICE_TEXT = {"load_asc": "smaller load", "load_desc": "bigger load", "sa": "annealing",
-               "hill": "hill climbing", "gini": "Gini", "range": "range (max minus min hours)"}
+CHOICE_TEXT = {"load_asc": "the one using less power", "load_desc": "the one using more power",
+               "sa": "annealing", "hill": "hill climbing", "gini": "Gini (accurate, slower)",
+               "range": "Gap between most and least cut (faster)"}
 
 
 def params_of(m: str) -> list[inspect.Parameter]:
+    keep = SIMPLE_SETTINGS.get(m)
+    m, preset = solver_of(m)
     cls = SOLVERS[m]
     if not any("__init__" in vars(b) for b in cls.__mro__[:-1] if b.__name__ != "Solver"):
         return []   # baselines have no settings
@@ -415,7 +458,8 @@ def params_of(m: str) -> list[inspect.Parameter]:
         own = {p.name for p in ps}
         ps += [p for p in inspect.signature(parent.__init__).parameters.values()
                if p.name not in own | fixed | {"self"}]
-    return [p for p in ps if p.name != "lam"]   # λ is set once in the sidebar
+    ps = [p for p in ps if p.name != "lam" and p.name not in preset]   # λ is set in the sidebar
+    return [p for p in ps if keep is None or p.name in keep]
 
 
 def settings(m: str, prefix: str) -> dict:
@@ -423,12 +467,12 @@ def settings(m: str, prefix: str) -> dict:
     kw = {}
     ps = params_of(m)
     if not ps:
-        st.caption("This method has no settings.")
         return kw
     cols = st.columns(2)
     for j, p in enumerate(ps):
         d, key, col = p.default, f"{prefix}_{m}_{p.name}", cols[j % 2]
-        lbl, tip = LABELS.get(p.name, p.name), DESCR.get(p.name)
+        lbl = SIMPLE_LABELS.get(p.name, LABELS.get(p.name, p.name))
+        tip = SIMPLE_HELP.get(p.name, DESCR.get(p.name))
         if p.name == "move_weights":
             with col:
                 st.markdown("Move mix", help=DESCR["move_weights"])
@@ -466,12 +510,16 @@ def settings(m: str, prefix: str) -> dict:
     return kw
 
 
-def solve(m: str, kw: dict, time_limit, seed: int) -> str:
-    args = dict(kw)
-    if "lam" in inspect.signature(SOLVERS[m].__init__).parameters or m in (
-            "ilp_range_8w", "ilp_gini_8w"):
+def make_solver(m: str, kw: dict | None = None):
+    real, preset = solver_of(m)
+    args = {**preset, **(kw or {})}
+    if "lam" in inspect.signature(SOLVERS[real].__init__).parameters:
         args["lam"] = lam
-    sol = SOLVERS[m](**args).solve(inst, time_limit=time_limit, seed=seed)
+    return SOLVERS[real](**args)
+
+
+def solve(m: str, kw: dict, time_limit, seed: int) -> str:
+    sol = make_solver(m, kw).solve(inst, time_limit=time_limit, seed=seed)
     label = name(m) + (" (custom settings)" if kw else "")
     ss.runs[label] = {"sol": sol, "metrics": evaluate(inst, sol, lam=lam), "method": m}
     ss.edit_hist = []
@@ -547,7 +595,7 @@ possible.</p><div class="cells">{cells}</div></div>""", unsafe_allow_html=True)
 <div class="step"><small>Step 1</small><b>Set up a grid</b><p>Use the panel on the left: how
 many areas, how big the shortage is, and the outage rules. The defaults work.</p></div>
 <div class="step"><small>Step 2</small><b>Make a plan</b><p>Open <i>Plan</i>, pick a method and
-press <i>Make a plan</i>. 'Fair greedy' finishes instantly.</p></div>
+press <i>Make a plan</i>. 'Greedy' finishes instantly.</p></div>
 <div class="step"><small>Step 3</small><b>Read the result</b><p>Red cells on the board are
 power cuts. Check the fairness score and whether every hour is covered.</p></div>
 <div class="step"><small>Step 4</small><b>Compare methods</b><p>Open <i>Compare</i> to run
@@ -593,11 +641,10 @@ The **overall score** adds a penalty for cutting more power than needed, so a pl
 cannot look fair just by cutting everyone a lot. Lower is better.
 """)
         st.markdown("### The methods")
-        for m in ["greedy", "local_search", "ilp", "static", "round_robin", "random"]:
+        for m in METHODS:
             st.markdown(f'<div class="mcard" style="--c:{colour(m)};margin-bottom:8px">'
                         f'<b>{name(m)}</b><span>{METHODS[m][1]}</span></div>',
                         unsafe_allow_html=True)
-        st.caption("Parallel versions of the slower methods are on the Plan page too.")
 
 
 def page_plan():
@@ -605,7 +652,7 @@ def page_plan():
     left, right = st.columns([1.15, 2], gap="large")
     with left:
         st.markdown("### Choose a method")
-        m = st.selectbox("Method", list(SOLVERS), index=list(SOLVERS).index("greedy"),
+        m = st.selectbox("Method", list(METHODS), index=0,
                          format_func=name, key="run_method")
         st.caption(METHODS.get(m, ("", ""))[1])
         tl = None
@@ -613,9 +660,12 @@ def page_plan():
             tl = float(st.slider("Time to spend, seconds", 1, 120, 10, key=f"tl_{m}",
                                  help="This method keeps improving until the time runs out."))
         with st.expander("Advanced settings"):
-            seed_ = int(st.number_input("Random seed for the method", 0, 10**6,
-                                        int(inst.seed or 0), key="run_seed"))
+            st.caption("Optional. The defaults are the settings we used in our experiments.")
             kw = settings(m, "run")
+            seed_ = int(st.number_input("Random seed (change it to get a different result)", 0,
+                                        10**6, int(inst.seed or 0), key="run_seed",
+                                        help="Only changes methods that use chance, such as "
+                                             "Random and Simulated annealing."))
         if st.button("Make a plan", type="primary", width="stretch"):
             with st.spinner(f"Planning with {name(m)}" + (f", up to {tl:g} s" if tl else "")):
                 try:
@@ -636,7 +686,7 @@ def page_plan():
         if not ss.runs:
             st.markdown("### No plan yet")
             how("Pick a method on the left and press <b>Make a plan</b>. "
-                "'Fair greedy' is a good start: it finishes instantly.")
+                "'Greedy' is a good start: it finishes instantly.")
             show(board(inst, np.zeros((inst.n, inst.H), bool)))
             how("This is the grid with nobody cut yet. Each row is an area, each column an "
                 "hour. Light rows are critical areas that are never cut.")
@@ -648,17 +698,21 @@ def page_plan():
         pill = ("<span class='pill ok'>all rules kept</span>" if ok else
                 f"<span class='pill bad'>{len(viol)} rule problem(s)</span>")
         st.markdown(f"### {ss.active} {pill}", unsafe_allow_html=True)
-        c = st.columns(4)
-        c[0].metric("Fairness (Gini)", fmt(mt["gini"]),
-                    help="0 = every area lost the same hours. Lower is fairer.")
-        c[1].metric("Hours without power, per area",
-                    f"{mt['min_shed_hours']} to {mt['max_shed_hours']} h",
-                    help="Fewest and most hours cut, over areas that can be cut.")
-        c[2].metric("Extra power cut",
-                    f"{100 * mt['overshoot_mw'] / max(inst.S.sum(), 1e-9):.1f}%",
-                    help="How much more was cut than needed. Lower wastes less.")
-        c[3].metric("Overall score", fmt(mt["objective"]),
-                    help="Fairness + λ × extra cut share. Lower is better.")
+        how(f"Made in {sol.runtime_s:.2f} seconds.")
+        g, lo, hi = mt["gini"], mt["min_shed_hours"], mt["max_shed_hours"]
+        verdict = ("perfectly fair" if g < 0.0005 else "very fair" if g < 0.02 else
+                   "fair" if g < 0.08 else "uneven" if g < 0.25 else "unfair")
+        stat_cards([
+            ("Fairness (Gini)", f"{g:.3f}" if math.isfinite(g) else "n/a",
+             f"{verdict} · 0 is perfect"),
+            ("Hours without power", f"{lo} h" if lo == hi else f"{lo} to {hi} h",
+             "same for every area" if lo == hi else "fewest to most, per area"),
+            ("Extra power cut", f"{100 * mt['overshoot_mw'] / max(inst.S.sum(), 1e-9):.1f}%",
+             "cut more than needed"),
+            ("Overall score",
+             f"{mt['objective']:.3f}" if math.isfinite(mt["objective"]) else "no valid plan",
+             "lower is better"),
+        ])
 
         st.markdown("#### Who loses power, and when")
         how("Each row is an area, each column an hour. <b>Red</b> = power cut. "
@@ -673,14 +727,24 @@ def page_plan():
                 "Bars above the line are extra, unneeded cuts.")
             show(coverage_chart(inst, sol.x), 300)
         with b:
-            st.markdown("#### How evenly are outages shared?")
-            how("How many areas lost each number of hours. One tall bar means "
-                "everyone was treated the same.")
-            hrs = shed_hours(sol)[nc_mask]
-            fig = go.Figure(go.Histogram(x=hrs, marker_color=INK,
-                                         xbins=dict(size=1, start=hrs.min() - .5)))
-            fig.update_layout(xaxis_title="hours without power", yaxis_title="areas",
-                              bargap=0.15)
+            st.markdown("#### How many hours did each area lose?")
+            hrs = shed_hours(sol)[nc_mask].astype(int)
+            if hrs.min() == hrs.max():
+                how(f"All {len(hrs)} areas lost exactly <b>{hrs.min()} hours</b>. "
+                    "Everyone was treated the same: perfectly fair.")
+            else:
+                how(f"Areas lost between <b>{hrs.min()}</b> and <b>{hrs.max()} hours</b>. "
+                    "Each bar counts the areas that lost that many hours. "
+                    "The fewer bars, the fairer the plan.")
+            hours = np.arange(hrs.min(), hrs.max() + 1)
+            counts = np.bincount(hrs - hrs.min(), minlength=len(hours))
+            fig = go.Figure(go.Bar(x=[f"{h} h" for h in hours], y=counts, marker_color=RED,
+                                   text=[f"{c} areas" if c else "" for c in counts],
+                                   textposition="outside", cliponaxis=False,
+                                   hovertemplate="%{y} areas lost %{x}<extra></extra>"))
+            fig.update_layout(xaxis_title="hours without power",
+                              yaxis_title="number of areas", bargap=0.35,
+                              yaxis_range=[0, counts.max() * 1.2])
             show(fig, 300)
 
         if viol:
@@ -692,74 +756,6 @@ def page_plan():
                      "max_daily": "too many outage hours in a day", "shape": "wrong shape"}
             st.dataframe(pd.DataFrame({"problem": [plain.get(k, k) for k in kinds.index],
                                        "count": kinds.values}), hide_index=True)
-            with st.expander("Full list of problems"):
-                st.code("\n".join(viol[:2000]))
-
-        with st.expander("More numbers"):
-            c = st.columns(4)
-            c[0].metric("Fairness weighted by people", fmt(mt["weighted_gini"]),
-                        help="Gini where each area counts by its number of consumers.")
-            c[1].metric("Extra power cut", f"{mt['overshoot_mw']:.1f} MWh")
-            c[2].metric("Shortage not covered", f"{mt['unmet_mw']:.2f} MWh")
-            c[3].metric("Total power cut", f"{mt['total_shed_mwh']:.1f} MWh")
-            c = st.columns(4)
-            c[0].metric("Score ignoring extra cuts", fmt(objective(inst, sol, lam=0.0)))
-            c[1].metric("Separate outages", sum(len(runs(r)) for r in sol.x))
-            c[2].metric("Time taken", f"{mt['runtime_s']:.3f} s")
-            c[3].metric("Rule problems", mt["n_violations"])
-            st.markdown("**Burden by type of area**")
-            sh, mwh = shed_hours(sol), (inst.L * sol.x).sum(axis=1)
-            rows = []
-            for cl in CLASSES:
-                k = np.array([c_ == cl for c_ in inst.cls])
-                if k.any():
-                    rows.append({"type": CLASS_NAME[cl], "areas": int(k.sum()),
-                                 "average hours cut": round(float(sh[k].mean()), 2),
-                                 "MWh cut per 1000 people":
-                                     round(1000 * mwh[k].sum() / max(inst.consumers[k].sum(), 1), 3)})
-            st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
-            v = np.sort(shed_hours(sol)[nc_mask].astype(float))
-            cum = np.concatenate([[0], np.cumsum(v)]) / max(v.sum(), 1e-12)
-            p = np.linspace(0, 1, len(cum))
-            fig = go.Figure()
-            fig.add_scatter(x=p, y=cum, name="this plan", line=dict(color=RED, width=2))
-            fig.add_scatter(x=[0, 1], y=[0, 1], name="perfectly fair",
-                            line=dict(color=MUTE, dash="dot"))
-            fig.update_layout(title="Fairness curve (Lorenz): closer to the dotted line is fairer",
-                              xaxis_title="share of areas", yaxis_title="share of outage hours")
-            show(fig, 300)
-
-        meta = sol.meta
-        with st.expander("Under the hood (method details)"):
-            tr = meta.get("trace") or meta.get("trace_model") or (
-                meta.get("child_meta") or {}).get("trace")
-            if tr:
-                arr = np.array([(e, o) for e, o in tr if o is not None and math.isfinite(o)])
-                if len(arr):
-                    fig = go.Figure(go.Scatter(x=arr[:, 0], y=arr[:, 1], mode="lines+markers",
-                                               line=dict(color=RED, shape="hv")))
-                    fig.update_layout(title="Best score found over time",
-                                      xaxis_title="seconds", yaxis_title="score")
-                    show(fig, 260)
-            if isinstance(meta.get("moves"), dict):
-                st.markdown("Changes tried and accepted")
-                st.dataframe(pd.DataFrame(meta["moves"]).T, width="stretch")
-            if "objectives" in meta:
-                st.markdown("Score of each parallel try")
-                st.bar_chart(pd.Series(meta["objectives"], name="score"))
-            if R["method"].startswith("ilp") and "H_ref" in meta:
-                st.markdown(
-                    f"Solver status **{meta.get('status')}**, optimality gap "
-                    f"{fmt(meta.get('gap'))}, {meta.get('n_vars')} variables, "
-                    f"{meta.get('n_constraints')} constraints. Plan returned from: "
-                    f"**{meta.get('source')}**. Model score of this plan: "
-                    f"{model_objective_value(inst.L, inst.S, nc_mask, sol.x, meta['H_ref'], meta.get('fairness', 'gini'), lam):.6f} "
-                    f"(reference hours {meta['H_ref']:.1f}; default would be "
-                    f"{default_h_ref(inst.L, inst.S, nc_mask):.1f}).")
-            clean = {k: v for k, v in meta.items() if k not in ("trace", "trace_model",
-                                                                "child_meta")}
-            st.json(json.loads(json.dumps(clean, default=lambda o: o.tolist()
-                                          if hasattr(o, "tolist") else str(o))))
 
         st.markdown("#### Look at one area and try a change")
         how("Pick an area to see its load and outages. Then switch one hour on or off: "
@@ -791,7 +787,7 @@ def page_plan():
             st.markdown(f"Area {i} at {t % 24:02d}:00 is **{now}**. Changing it "
                         f"**{'keeps' if allowed else 'breaks'}** this area's outage rules.")
             b1, b2 = st.columns(2)
-            if b1.button("Switch this hour", width="stretch", type="primary"):
+            if b1.button("Switch", width="stretch", type="primary"):
                 x2 = sol.x.copy()
                 x2[i, t] = not x2[i, t]
                 ss.edit_hist.append((ss.active, sol))
@@ -820,7 +816,7 @@ def page_compare():
     topbar("Compare methods")
     how("Pick some methods and press <b>Compare</b>. They all plan the same grid, and the "
         "table ranks them by overall score (lower is better).")
-    picks = st.multiselect("Methods", list(SOLVERS), default=BASIC, format_func=name,
+    picks = st.multiselect("Methods", list(METHODS), default=BASIC, format_func=name,
                            key="cmp_pick")
     slow = [p for p in picks if p in TIMED]
     tl_c = 5.0
@@ -830,33 +826,23 @@ def page_compare():
     with st.expander("Advanced settings"):
         cseed = int(st.number_input("Random seed for the methods", 0, 10**6, int(inst.seed or 0),
                                     key="cmp_seed"))
-        optstr = st.text_input("Method settings, command-line style", "", key="cmp_opts",
-                               placeholder="fairness=range, local_search.mode=hill")
-        st.caption("Same syntax as `python -m loadshed.run --solver-opts`. A plain key goes to "
-                   "every method that has it; `method.key=value` targets one method.")
     if st.button("Compare", type="primary", disabled=not picks):
-        try:
-            opts = parse_solver_opts(optstr.replace(" ", ""))
-        except SystemExit as e:
-            st.error(str(e))
-            opts = None
-        if opts is not None:
-            rows, bar = [], st.progress(0.0)
-            for k, m_ in enumerate(picks):
-                bar.progress(k / len(picks), f"Running {name(m_)}")
-                try:
-                    sol = build_solver(m_, opts, lam).solve(
-                        inst, time_limit=tl_c if m_ in TIMED else None, seed=cseed)
-                    mt = evaluate(inst, sol, lam=lam)
-                    rows.append({"n": inst.n, "D": inst.D, "seed": inst.seed, "solver": m_,
-                                 "lam": lam, **mt, "status": sol.meta.get("status", ""),
-                                 "gap": sol.meta.get("gap")})
-                    ss.runs[f"{name(m_)} (from Compare)"] = {"sol": sol, "metrics": mt,
-                                                             "method": m_}
-                except (SystemExit, Exception) as e:  # noqa: BLE001
-                    st.error(f"{name(m_)}: {e}")
-            bar.empty()
-            ss.cmp_rows = rows
+        rows, bar = [], st.progress(0.0)
+        for k, m_ in enumerate(picks):
+            bar.progress(k / len(picks), f"Running {name(m_)}")
+            try:
+                sol = make_solver(m_).solve(
+                    inst, time_limit=tl_c if m_ in TIMED else None, seed=cseed)
+                mt = evaluate(inst, sol, lam=lam)
+                rows.append({"n": inst.n, "D": inst.D, "seed": inst.seed, "solver": m_,
+                             "lam": lam, **mt, "status": sol.meta.get("status", ""),
+                             "gap": sol.meta.get("gap")})
+                ss.runs[f"{name(m_)} (from Compare)"] = {"sol": sol, "metrics": mt,
+                                                         "method": m_}
+            except (SystemExit, Exception) as e:  # noqa: BLE001
+                st.error(f"{name(m_)}: {e}")
+        bar.empty()
+        ss.cmp_rows = rows
     rows = ss.get("cmp_rows")
     if not rows:
         return
@@ -902,10 +888,8 @@ def page_compare():
                 st.markdown(f"**{name(s)}**, Gini {R['metrics']['gini']:.4f}")
                 show(board(inst, R["sol"].x, h=280))
     st.caption("Each compared plan is also listed on the Plan page.")
-    with st.expander("Command-line table and download"):
-        st.code(format_table(rows))
-        st.download_button("Download results (CSV)", df.to_csv(index=False),
-                           file_name="compare.csv")
+    st.download_button("Download results (CSV)", df.to_csv(index=False),
+                       file_name="compare.csv")
 
 
 def page_grid():
@@ -965,157 +949,94 @@ def page_grid():
                      hide_index=True, width="stretch")
 
 
+FIGURES = {   # report charts: plain title, what to look for
+    "F1_objective_vs_n.png": ("Score as the grid gets bigger",
+        "Lower is better. The red line (ls_sa) is lowest at every size."),
+    "F1mc_objective_vs_n_8cores.png": ("Score as the grid gets bigger, with 8 processor cores",
+        "With 8 cores the exact solver keeps up on small grids; from 200 areas annealing wins."),
+    "F5_cumulative_gini_by_day.png": ("Fairness day by day over a week",
+        "Greedy is fair every single day; annealing is uneven at first but fairest by day 7."),
+    "F2_pareto_gini_overshoot.png": ("Fairness against wasted power (changing λ)",
+        "A bigger λ wastes less power but is a little less fair."),
+    "F4_ilp_proof_time.png": ("How long the exact solver needs on small grids",
+        "The time explodes as areas are added; from 12 areas it never finishes."),
+    "F3_runtime_and_model_size.png": ("How long each method takes",
+        "Greedy stays under a second even at 1,000 areas."),
+    "F6_burden_by_class.png": ("Who loses power: hospitals, industry and homes",
+        "Hospitals are never cut; homes and industry share the cuts."),
+    "F7_paired_differences.png": ("Simulated annealing against each other method, grid by grid",
+        "Each dot is one grid. Below zero means annealing did better there."),
+    "F8_tuning.png": ("How we chose each method's settings",
+        "Settings were picked on practice grids before the test grids were used."),
+}
+LEGEND_KEY = ("In these charts: <b>ls_sa</b> = Simulated annealing, "
+              "<b>ls_hill</b> = Hill climbing, <b>ilp_gini / ilp_range</b> = Exact solver (ILP), "
+              "<b>greedy</b> = Greedy, <b>round_robin</b> = Taking turns, "
+              "<b>static</b> = Static list.")
+RESULT_METHODS = {   # experiment name -> name shown on this page
+    "static": "Static list", "random": "Random", "round_robin": "Taking turns",
+    "greedy": "Greedy", "ilp": "Exact solver (ILP)", "ls_hill": "Hill climbing",
+    "ls_sa": "Simulated annealing",
+}
+
+
 def page_results():
     st.markdown("""<div class="topbar"><div><b>Project results</b></div>
-<div class="chips"><em>every method on many grids</em><em>results_v2 holds the final numbers</em>
+<div class="chips"><em>7 methods</em><em>grids of 10 to 1,000 areas</em><em>10 test grids per size</em>
 </div></div>""", unsafe_allow_html=True)
-    dirs = sorted(p.name for p in ROOT.iterdir() if p.is_dir() and p.name.startswith("results"))
-    rd = st.selectbox("Results folder", dirs, key="exp_dir",
-                      index=dirs.index("results_v2") if "results_v2" in dirs else 0)
-    rpath, figdir = ROOT / rd, ROOT / rd.replace("results", "figures")
-    s1, s2, s3, s4, s5 = st.tabs(["Summary", "Charts", "Explore the data", "Tables",
-                                  "Re-run (advanced)"])
+    how("We ran every method on many made-up grids, with the same time limit for each, "
+        "and compared their scores. Lower score = fairer and less wasted power.")
 
-    with s1:
-        f = rpath / "summary.md"
-        st.markdown(f.read_text(encoding="utf-8") if f.exists() else
-                    "No summary yet. Build it under 'Re-run (advanced)'.")
-        tf = rpath / "tuning_summary.md"
-        if tf.exists():
-            with st.expander("How the method settings were tuned"):
-                st.markdown(tf.read_text(encoding="utf-8"))
+    q = ROOT / "results_v2" / "tables" / "e1_quality.csv"
+    if not q.exists():
+        st.info("The results file results_v2/tables/e1_quality.csv is missing.")
+        return
+    df = pd.read_csv(q)
+    df["score"] = df.objective.astype(str).str.split("±").str[0].astype(float)
+    df["solver"] = df.solver.replace({"ilp_gini": "ilp", "ilp_range": "ilp"})
+    df = df[df.solver.isin(RESULT_METHODS)].groupby(["n", "solver"], as_index=False).score.min()
 
-    with s2:
-        figs = sorted(figdir.glob("*.png")) if figdir.exists() else []
-        if not figs:
-            st.info(f"No charts in {figdir.name}/.")
-        cols = st.columns(2)
-        for k, p in enumerate(figs):
-            cols[k % 2].image(str(p), caption=p.name, width="stretch")
+    at100 = df[df.n == 100].set_index("solver").score
+    times = at100["greedy"] / at100["ls_sa"] if {"greedy", "ls_sa"} <= set(at100.index) else None
+    stat_cards([
+        ("Best method", "Simulated annealing", "first at every grid size"),
+        ("Better than greedy", f"{times:.1f}×" if times else "n/a", "lower score at 100 areas"),
+        ("Exact solver (ILP)", "≤ 10 areas", "too slow on bigger grids"),
+        ("Fairest on a single day", "Greedy", "annealing wins over a week"),
+    ])
 
-    with s3:
-        try:
-            from experiments.aggregate import load as load_results
-            raw = load_results(str(rpath))
-        except Exception as e:  # noqa: BLE001
-            raw = None
-            st.info(f"No run data here ({e}).")
-        if raw is not None:
-            how("Pick an experiment and a measure; the chart shows the average per setting, "
-                "with error bars for the spread between grids.")
-            c1, c2, c3 = st.columns(3)
-            ex = c1.selectbox("Experiment", sorted(raw.experiment.unique()), key="ex_e")
-            d = raw[raw.experiment == ex]
-            measures = {"overall score": "objective", "fairness (Gini)": "gini",
-                        "fairness weighted by people": "weighted_gini",
-                        "extra power cut, MWh": "overshoot_mw",
-                        "shortage not covered, MWh": "unmet_mw", "time, s": "runtime_s",
-                        "optimality gap": "gap", "most hours cut": "max_shed_h"}
-            ml = c2.selectbox("Measure", list(measures), key="ex_m")
-            metric = measures[ml]
-            xs = [k for k in ("n", "lam", "D", "budget_s", "seed") if d[k].nunique() > 1] or ["n"]
-            xk = c3.selectbox("Across", xs, key="ex_x",
-                              format_func=lambda k: {"n": "number of areas", "lam": "λ",
-                                                     "D": "days", "budget_s": "time budget",
-                                                     "seed": "grid"}[k])
-            variants = sorted(d.variant.unique())
-            sel = st.multiselect("Methods", variants, default=variants[:10], key="ex_v")
-            dd = d[d.variant.isin(sel) & d.feasible]
-            g = dd.groupby(["variant", xk])[metric].agg(["mean", "std"]).reset_index()
-            fig = go.Figure()
-            for v in sel:
-                q = g[g.variant == v]
-                if len(q):
-                    fig.add_scatter(x=q[xk], y=q["mean"], name=v, mode="lines+markers",
-                                    error_y=dict(array=q["std"].fillna(0), thickness=1),
-                                    line=dict(color=VARIANT_COL.get(v.split("[")[0], colour(v.split("[")[0])),
-                                              width=2))
-            logy = metric in ("objective", "runtime_s", "gini") and (g["mean"] > 0).all()
-            fig.update_layout(xaxis_title=xk, yaxis_title=ml,
-                              xaxis_type="log" if xk == "n" else None,
-                              yaxis_type="log" if logy else None)
-            show(fig, 420)
-            with st.expander(f"The {len(dd)} rows behind this chart"):
-                st.dataframe(dd.drop(columns=["extra"]), width="stretch")
+    st.markdown("#### Compare the methods")
+    sizes = sorted(df.n.unique())
+    n_pick = st.select_slider("Grid size (number of areas)", sizes,
+                              value=100 if 100 in sizes else sizes[0], key="res_n")
+    d = df[df.n == n_pick].sort_values("score", ascending=False)
+    best = d.iloc[-1]
+    how(f"Average score over the test grids with {n_pick} areas. "
+        f"Best: <b>{RESULT_METHODS[best.solver]}</b> ({best.score:.3f}).")
+    fig = go.Figure(go.Bar(
+        y=[RESULT_METHODS[s] for s in d.solver], x=d.score, orientation="h",
+        marker_color=[RED if s == best.solver else "#9aa4ad" for s in d.solver],
+        text=[f"{v:.3f}" for v in d.score], textposition="outside", cliponaxis=False,
+        hovertemplate="%{y}: %{x:.4f}<extra></extra>"))
+    fig.update_layout(xaxis_title="score (lower is better)", xaxis_range=[0, d.score.max() * 1.18],
+                      bargap=0.35)
+    show(fig, 380)
 
-    with s4:
-        files = (sorted((rpath / "tables").glob("*.csv")) if (rpath / "tables").exists() else []) \
-            + sorted(rpath.glob("*.csv"))
-        if files:
-            pk = st.selectbox("Table", files, key="tbl",
-                              format_func=lambda p: str(p.relative_to(rpath)))
+    st.markdown("#### Charts from our report")
+    figdir = ROOT / "figures_v2"
+    figs = [f for f in FIGURES if (figdir / f).exists()]
+    if figs:
+        pick = st.selectbox("Chart", figs, format_func=lambda f: FIGURES[f][0], key="res_fig")
+        how(FIGURES[pick][1])
+        st.image(str(figdir / pick), width="stretch")
+        how(LEGEND_KEY)
+
+    with st.expander("Download the raw numbers"):
+        tables = sorted((ROOT / "results_v2" / "tables").glob("*.csv"))
+        if tables:
+            pk = st.selectbox("Table", tables, format_func=lambda p: p.name, key="tbl")
             st.dataframe(pd.read_csv(pk), width="stretch", hide_index=True)
             st.download_button("Download", pk.read_bytes(), file_name=pk.name)
-        else:
-            st.info("No tables in this folder.")
-
-    with s5:
-        def run_py(args: list[str], timeout=900) -> str:
-            r = subprocess.run([sys.executable, *args], cwd=ROOT, capture_output=True,
-                               text=True, timeout=timeout, encoding="utf-8", errors="replace",
-                               env={**os.environ, "PYTHONIOENCODING": "utf-8"})
-            return (r.stdout + ("\n" + r.stderr if r.stderr.strip() else "")).strip()
-
-        st.markdown("#### Rebuild from the saved data")
-        how(f"Recreates the summary and tables in {rd}/ and the charts in {figdir.name}/ "
-            "from the saved runs. Nothing is re-solved; takes a few seconds.")
-        c1, c2, c3 = st.columns(3)
-        if c1.button("Rebuild summary", width="stretch"):
-            with st.spinner("Working"):
-                st.code(run_py(["-m", "experiments.aggregate", rd])[-6000:])
-        if c2.button("Redraw charts", width="stretch"):
-            with st.spinner("Working"):
-                st.code(run_py(["-m", "experiments.plot", rd, figdir.name])[-6000:])
-        if c3.button("Rebuild tuning summary", width="stretch",
-                     disabled=not (rpath / "tuning.csv").exists()):
-            with st.spinner("Working"):
-                st.code(run_py(["-m", "experiments.tuning", rd])[-6000:])
-
-        st.markdown("#### Run the experiments again")
-        how("Quick mode is a short test run that writes to separate *_quick folders, so the "
-            "real results are not touched. A full run takes hours.")
-        runner = st.radio("Experiment set", ["Final (run_v2)", "First round (run_experiments)"],
-                          horizontal=True, key="runner")
-        mod = "experiments.run_v2" if runner.startswith("Final") else "experiments.run_experiments"
-        choices = (["e1", "e1mc", "e4", "e5", "e6a", "tune-greedy", "tune-ls", "all"]
-                   if mod.endswith("v2") else ["e1", "e2", "e3", "e4", "e5", "e6", "all"])
-        which = st.multiselect("Experiments", choices, default=[choices[0]], key="which")
-        c1, c2 = st.columns(2)
-        quick = c1.checkbox("Quick test run", True, key="quick")
-        jobs = int(c2.number_input("Parallel jobs", 1, 64, max(1, (os.cpu_count() or 2) // 2),
-                                   key="jobs"))
-        args = ["-m", mod, *which, "--jobs", str(jobs)] + (["--quick"] if quick else [])
-        st.code("python " + " ".join(args))
-        if not quick:
-            st.warning("Not in quick mode: this adds to the real results folders and takes hours.")
-        c1, c2 = st.columns(2)
-        if c1.button("Show what would run", width="stretch", disabled=not which):
-            with st.spinner("Planning"):
-                st.code(run_py(args + ["--dry-run"], timeout=300)[-8000:])
-        proc = ss.bg_proc
-        busy = proc is not None and proc["p"].poll() is None
-        if c2.button("Start in background", width="stretch", type="primary",
-                     disabled=busy or not which):
-            log = ROOT / "dashboard" / "last_run.log"
-            p = subprocess.Popen([sys.executable, *args], cwd=ROOT,
-                                 stdout=open(log, "w", encoding="utf-8"),
-                                 stderr=subprocess.STDOUT,
-                                 env={**os.environ, "PYTHONIOENCODING": "utf-8"})
-            ss.bg_proc = {"p": p, "log": log, "cmd": " ".join(args), "t0": time.time()}
-            st.rerun()
-        if proc is not None:
-            state = "running" if busy else f"finished (exit code {proc['p'].returncode})"
-            st.markdown(f"Background run: **{state}**, {(time.time() - proc['t0']) / 60:.1f} min.")
-            b1, b2 = st.columns(2)
-            b1.button("Refresh", width="stretch")
-            if busy and b2.button("Stop", width="stretch"):
-                proc["p"].terminate()
-                st.rerun()
-            try:
-                st.code(proc["log"].read_text(encoding="utf-8", errors="replace")[-6000:]
-                        or "(no output yet)")
-            except OSError:
-                pass
 
 
 # ================================================================== navigation and the grid
